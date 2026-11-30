@@ -187,6 +187,11 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
               const quantityError = quantityDrafts[item.sku] === undefined ? '' : quantityValidationMessage(item, quantity);
               const lineTotal = (item.unitPrice ?? 0) * item.quantity;
               const kind = item.categoryCode === 'phone' ? 'phone' : item.categoryCode === 'tablet' ? 'tablet' : 'laptop';
+              const productDetails = [
+                item.ramGb ? `RAM ${item.ramGb}GB` : '',
+                item.storageGb ? `Bộ nhớ ${item.storageGb}GB` : '',
+                item.color ?? '',
+              ].filter(Boolean).join(' · ');
               return <article className={`cart-row ${!item.isAvailable ? 'cart-row-warning' : ''}`} key={item.sku}>
                 <div className="cart-product">
                   <button type="button" className="cart-item-image" aria-label={`Xem chi tiết ${item.name}`} onClick={() => onOpenProduct(item.productId, item.sku)}>
@@ -194,9 +199,7 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
                   </button>
                   <div className="cart-product-info">
                     <button type="button" className="cart-item-link" onClick={() => onOpenProduct(item.productId, item.sku)}>{item.name}</button>
-                    <p>Cấu hình: {[item.ramGb ? `RAM ${item.ramGb}GB` : '', item.storageGb ? `Bộ nhớ ${item.storageGb}GB` : ''].filter(Boolean).join(' · ') || item.category}</p>
-                    {item.color && <p>Màu: {item.color}</p>}
-                    <small>SKU: {item.sku}</small>
+                    {productDetails && <p>{productDetails}</p>}
                   </div>
                 </div>
                 <div className={`cart-unit-price ${item.priceChanged ? 'has-change' : ''}`}>
