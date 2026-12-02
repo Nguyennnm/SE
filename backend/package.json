@@ -13,7 +13,9 @@
     "test:best-selling": "tsx tests/best-selling.test.ts",
     "test:discovery": "tsx tests/discovery.test.ts",
     "audit:filters": "tsx scripts/audit-filter-coverage.ts",
-    "test:variants": "tsx tests/variants.test.ts"
+    "test:variants": "tsx tests/variants.test.ts",
+    "db:backup": "node scripts/database-backup.mjs backup",
+    "db:verify-backup": "node scripts/database-backup.mjs verify"
   },
   "dependencies": {
     "cors": "^2.8.6",

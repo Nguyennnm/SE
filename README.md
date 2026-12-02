@@ -1,10 +1,46 @@
 # Smart Electronics Store (SE) — PA4
 
-Ứng dụng bán thiết bị điện tử phục vụ đồ án Nhập môn Công nghệ phần mềm. Frontend dùng **React + Vite**, Backend dùng **Express + TypeScript**, Database dùng **PostgreSQL** trong Docker.
+Ứng dụng bán thiết bị điện tử phục vụ đồ án Nhập môn Công nghệ phần mềm. Frontend dùng **React + Vite**, Backend dùng **Express + TypeScript**. Nhóm dùng chung **PostgreSQL trên Supabase**; Docker PostgreSQL vẫn hỗ trợ phát triển local và kiểm tra backup.
 
-## Trạng thái chức năng (24/11/2026)
+## Database chung trên Supabase — SE-36
 
-| Phần | Trạng thái ở nhánh `feature/database-new-catalog` |
+Hướng dẫn cho thành viên: **[Kết nối Database chung](docs/database/SUPABASE_SHARED.md)**.
+Hướng dẫn người phụ trách DB: **[Backup và khôi phục](docs/database/BACKUP_RESTORE.md)**.
+Kết quả nghiệm thu: **[SE-36](docs/database/SE-36-verification.md)**.
+
+1. Tạo `backend/.env` theo hướng dẫn Supabase, lấy mật khẩu qua kênh riêng của nhóm.
+2. Dùng Session pooler cổng `5432`, `DB_SSL=true` và CA trong `backend/certs/`.
+3. Từ thư mục gốc repo, mở hai terminal:
+
+```powershell
+# Terminal Backend
+npm --prefix backend ci
+npm --prefix backend run dev
+```
+
+```powershell
+# Terminal Frontend
+npm --prefix frontend ci
+npm --prefix frontend run dev
+```
+
+Mở **http://localhost:5173**. Log backend phải chỉ tới
+`aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres`, không phải `127.0.0.1:5434`.
+Thành viên dùng DB chung không cần chạy setup/import/seed local.
+
+Sao lưu DB đang cấu hình trong `backend/.env` và tự kiểm tra restore:
+
+```powershell
+npm --prefix backend run db:backup
+```
+
+Backup mặc định lưu ngoài Git tại `$env:USERPROFILE\SE-backups`. Lệnh tạo một container
+PostgreSQL tạm để kiểm tra, rồi tự xóa container; không restore lên DB chung.
+Phạm vi là schema ứng dụng `public`, không bao gồm Supabase Auth/Storage hay cấu hình dự án.
+
+## Trạng thái chức năng (02/12/2026)
+
+| Phần | Trạng thái trong mã nguồn hiện tại |
 | --- | --- |
 | UC17 — Tìm kiếm, lọc, phân trang từng SKU | Đã tích hợp |
 | UC16 — Trang chi tiết sản phẩm, chọn cấu hình/màu | Đã tích hợp |
@@ -13,7 +49,9 @@
 | `orders`, `order_items`, `product_sales_30d` | Có migration `009_orders_best_selling.sql` |
 | Checkout/thanh toán/ghi nhận đơn từ giao diện | **Chưa triển khai**; giỏ hàng không phải đơn đã bán |
 
-PR #4 đã được merge vào `main` và bao gồm code Search + Product Detail + Cart. **Bán chạy và migration 009 hiện thuộc nhánh `feature/database-new-catalog`, chưa mặc nhiên có trên `main`.** Người phát triển/kiểm thử cần checkout đúng nhánh.
+Người phát triển/kiểm thử cần dùng cùng phiên bản mã nguồn mà nhóm đã thống nhất.
+Database chung đã có view bán chạy; với DB local riêng, kiểm tra migration trước
+khi chạy. `git pull` không tự thay đổi schema hoặc dữ liệu PostgreSQL.
 
 Tài liệu chi tiết: [Frontend](frontend/README.md) · [Database](docs/database/README_PA4.md) · [Kịch bản Search/Detail](docs/integration/search-demo.md).
 
@@ -25,9 +63,6 @@ Từ thư mục gốc repo:
 
 ```powershell
 cd 'D:\Học tập\SE\SE'
-git switch feature/database-new-catalog
-git pull --ff-only origin feature/database-new-catalog
-
 docker ps -a
 # Nếu container đã tồn tại nhưng đang dừng:
 docker start ses-phongvu-pa4-db
@@ -113,7 +148,7 @@ Bài test `test:best-selling` đọc view PostgreSQL, đối chiếu thứ hạn
 
 ## Cộng tác và lưu ý dữ liệu
 
-- Mỗi thành viên có **PostgreSQL Docker local riêng**: đơn hàng, giỏ và số liệu bán chạy **không tự đồng bộ qua Git**. Muốn demo trên nhiều máy với số liệu giống nhau, dùng Backend/Database chung.
+- Các backend cấu hình cùng Supabase dùng chung dữ liệu. Nếu một thành viên chọn **PostgreSQL Docker local riêng**, dữ liệu của máy đó **không tự đồng bộ qua Git** với Supabase hoặc máy khác.
 - Catalog là snapshot, tồn kho mô phỏng; thiếu giá, bảo hành hoặc đánh giá thì giữ nguyên dữ liệu thiếu, không bịa.
 - Không commit `.env`, password, backup PostgreSQL, `.venv`, hay thư mục ảnh local `frontend/public/images/` nếu chưa kiểm tra quyền sử dụng.
 - Chạy `git status` trước khi chuyển nhánh. Không dùng `git clean -fd` trên thư mục ảnh chưa được Git theo dõi.

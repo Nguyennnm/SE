@@ -1,7 +1,11 @@
 import pg from 'pg';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { env } from './env.js';
 
 const { Pool } = pg;
+const backendDir = fileURLToPath(new URL('../../', import.meta.url));
 
 // pg tra NUMERIC (1700) va BIGINT (20) ve dang chuoi theo mac dinh.
 // Chuyen ve number de gia/id dung duoc trong so sanh va JSON tra ve
@@ -15,6 +19,14 @@ export const pool = new Pool({
   user: env.DB_USER,
   password: env.DB_PASSWORD,
   database: env.DB_NAME,
+  ssl: env.DB_SSL
+    ? {
+        rejectUnauthorized: true,
+        ca: env.DB_SSL_CA_FILE
+          ? readFileSync(path.resolve(backendDir, env.DB_SSL_CA_FILE), 'utf8')
+          : undefined,
+      }
+    : false,
   max: 20,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 2000,

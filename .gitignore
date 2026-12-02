@@ -15,6 +15,10 @@ __pycache__/
 # Logs and temporary files
 *.log
 *.tmp
+*.dump
+*.dump.partial
+*.backup
+backups/
 .DS_Store
 Thumbs.db
 

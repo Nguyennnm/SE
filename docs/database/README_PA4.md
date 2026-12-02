@@ -1,5 +1,14 @@
 # Database & Phong Vũ Catalog — Smart Electronics Store (PA4)
 
+## Database chung và bàn giao SE-36
+
+Nhóm đã đưa schema ứng dụng `public` lên Supabase. Xem
+[hướng dẫn kết nối cho thành viên](SUPABASE_SHARED.md),
+[backup/khôi phục](BACKUP_RESTORE.md) và [kết quả kiểm chứng SE-36](SE-36-verification.md).
+Các thống kê import local ngày 13/11 bên dưới là số liệu lịch sử;
+số lượng của database chung tại thời điểm backup được ghi riêng trong báo cáo SE-36.
+Không chạy script cài đặt sạch hoặc import thay catalog trên DB chung đã có dữ liệu.
+
 > **Trạng thái:** Đã import và kiểm tra SQL thành công trên PostgreSQL local (theo kết quả chạy `verify_windows.ps1` ngày 13/11/2026). Đây là dữ liệu phục vụ đồ án, **không phải dữ liệu bán hàng/tồn kho trực tiếp** của Phong Vũ. Tại nhánh `feature/database-new-catalog`, Backend/Frontend cho UC16, UC17, UC19 và **sắp xếp Bán chạy (30 ngày)** đã có mã nguồn tích hợp. Người phụ trách đã xác nhận web chạy được trên PostgreSQL local sau khi áp dụng migration 009; các bộ test tự động và môi trường của từng thành viên vẫn cần chạy/xác minh độc lập. **Checkout chưa triển khai**.
 
 ## 1. Mục tiêu và phạm vi
