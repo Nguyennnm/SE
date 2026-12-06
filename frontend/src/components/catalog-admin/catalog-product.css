@@ -1,0 +1,12 @@
+.ca-specifications {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #c5d2e2;
+  border-radius: 7px;
+}
+.ca-specifications legend { padding: 0 4px; font-weight: 650; }
+.ca-spec-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 7px; }
+.ca-specifications > .ca-text-button { justify-self: start; }
