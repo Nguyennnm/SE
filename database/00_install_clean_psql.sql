@@ -10,3 +10,4 @@
 \ir migrations/009_orders_best_selling.sql
 \ir 03_check_import.sql
 \ir migrations/013_inventory_foundation.sql
+\ir migrations/014_inventory_alert_rearm.sql
