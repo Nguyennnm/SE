@@ -4,6 +4,7 @@
 \ir migrations/003_images_metadata.sql
 \ir migrations/004_allow_unknown_release_year.sql
 \ir migrations/005_enable_unaccent.sql
+\ir migrations/010_admin_catalog_categories.sql
 \ir migrations/007_guest_carts.sql
 \ir migrations/008_cart_coupons.sql
 \ir 01_import_phongvu_catalog.sql

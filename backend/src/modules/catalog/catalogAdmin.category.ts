@@ -1,3 +1,3 @@
-import type { CatalogRegistration } from './catalogAdmin.routes.js';
+import { registerTaxonomy } from './catalogAdmin.routes.js';
 
-export const categoryAdmin: CatalogRegistration[] = [];
+export const categoryAdmin = [registerTaxonomy('categories', { code: 20, name: 100 })];
