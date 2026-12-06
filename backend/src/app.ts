@@ -4,10 +4,14 @@ import productRoutes from './modules/catalog/product.routes.js';
 import cartRoutes from './modules/cart/cart.routes.js';
 import { productController } from './modules/catalog/product.controller.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { isDatabaseConnected, checkDatabaseConnection } from './config/database.js';
+import { isDatabaseConnected, checkDatabaseConnection, pool } from './config/database.js';
 import { env } from './config/env.js';
+import { createInventoryRouter } from './modules/inventory/inventory.routes.js';
 
 const app: Application = express();
+
+// Supply the shared accounts module's verified identity resolver when it is available.
+app.use('/api/inventory', cors({ origin: env.CLIENT_URL, credentials: true }), createInventoryRouter(pool));
 
 // Middlewares
 app.use(cors());

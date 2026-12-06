@@ -9,6 +9,7 @@ interface RequestOptions {
   headers?: Record<string, string>;
   body?: unknown;
   signal?: AbortSignal;
+  credentials?: RequestCredentials;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<{ data: T }> {
@@ -24,6 +25,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<{
       },
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal,
+      credentials: options.credentials,
     });
   } catch (error) {
     if (options.signal?.aborted) throw error;
