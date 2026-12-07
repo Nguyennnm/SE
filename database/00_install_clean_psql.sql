@@ -10,3 +10,4 @@
 \ir migrations/009_orders_best_selling.sql
 \ir migrations/012_admin_catalog_products.sql
 \ir 03_check_import.sql
+\ir migrations/016_accounts_rbac_customers.sql
