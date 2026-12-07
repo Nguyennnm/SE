@@ -16,7 +16,8 @@
     "test:variants": "tsx tests/variants.test.ts",
     "test:accounts": "tsx tests/accounts-integration.test.ts",
     "db:backup": "node scripts/database-backup.mjs backup",
-    "db:verify-backup": "node scripts/database-backup.mjs verify"
+    "db:verify-backup": "node scripts/database-backup.mjs verify",
+    "db:apply": "tsx scripts/apply-sql.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",

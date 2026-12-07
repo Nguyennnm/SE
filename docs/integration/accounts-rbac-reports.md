@@ -10,6 +10,14 @@ UC01–UC08, UC19 (gộp giỏ), UC44–UC45, UC48–UC52.
 | `database/seed/seed_demo_accounts.sql` | Nên chạy | 6 tài khoản demo + 3 hồ sơ khách tại quầy |
 | `database/seed/seed_demo_report_orders.sql` | Tùy chọn | 72 đơn demo (`DEMO-RPT-xxx`) để dashboard/báo cáo có số liệu |
 
+Chạy từ thư mục `backend` (dùng đúng kết nối trong `backend/.env`, kể cả Supabase):
+
+```powershell
+npm run db:apply -- ../database/migrations/016_accounts_rbac_customers.sql
+npm run db:apply -- ../database/seed/seed_demo_accounts.sql
+npm run db:apply -- ../database/seed/seed_demo_report_orders.sql
+```
+
 Các file chỉ THÊM dữ liệu, không TRUNCATE, chạy lại nhiều lần vẫn an toàn. Không phụ thuộc migration 010–015 (nhóm D/F).
 
 Tài khoản demo (mật khẩu chung `Demo@1234`):
