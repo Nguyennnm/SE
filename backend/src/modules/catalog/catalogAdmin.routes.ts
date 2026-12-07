@@ -8,10 +8,6 @@ import { categoryAdmin } from './catalogAdmin.category.js';
 import { brandAdmin } from './catalogAdmin.brand.js';
 import { productAdmin } from './catalogAdmin.product.js';
 
-export const catalogAuthorizationPending: RequestHandler = (_req, _res, next) => {
-  next(new AppError('Quyền quản trị catalog chưa được kết nối.', 503, 'CATALOG_AUTH_PENDING'));
-};
-
 const catalogError: ErrorRequestHandler = (error, _req, _res, next) => {
   if (error instanceof AppError) return next(error);
   if (error.code === '23505') {
