@@ -74,6 +74,13 @@
 .pdp-description.is-expanded,.pdp-specs.is-expanded{max-height:none}
 .pdp-description:not(.is-expanded)::after,.pdp-specs:not(.is-expanded)::after{content:'';position:absolute;inset:auto 0 0;height:60px;background:linear-gradient(#fff0,#fff)}
 .pdp-description p{font-size:12px;line-height:1.75;margin:0 0 10px;color:#33445c}
+.pdp-desc-h2{font-size:14px;line-height:1.4;margin:16px 0 8px;color:#13233c}
+.pdp-desc-h3{font-size:12.5px;line-height:1.45;margin:14px 0 6px;color:#1d2a3e}
+.pdp-desc-feature{padding-left:10px;border-left:2px solid #d9e4f8}
+.pdp-desc-feature b{color:#13233c}
+.pdp-desc-figure{margin:12px 0 14px;padding:12px;background:#f7f9fc;border:1px solid #eef1f6;border-radius:10px;text-align:center}
+.pdp-desc-figure img{display:block;max-width:100%;max-height:360px;margin:0 auto;object-fit:contain;border-radius:6px}
+.pdp-desc-figure figcaption{margin-top:8px;font-size:11px;line-height:1.5;color:#5b6b82;font-style:italic}
 .pdp-specs h3{font-size:12px;margin:4px 0 8px;color:#13233c}
 .pdp-specs table{width:100%;border-collapse:collapse;margin-bottom:14px;font-size:11px}
 .pdp-specs th,.pdp-specs td{text-align:left;padding:8px 10px;border-bottom:1px solid #eef1f6;vertical-align:top}
