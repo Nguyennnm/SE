@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { inventoryBase, type InventorySection } from './InventorySection';
+import { inventoryBase, type InventorySection, type InventorySectionContext } from './InventorySection';
 import { LoadState, StockName, WarehousePagination, WarehouseTable } from './InventoryControls';
 import { dateTime, listPath, qty, useInventory, type InventoryList } from './inventoryApi';
 
@@ -25,8 +25,8 @@ const types = { receipt: 'Nhập kho', issue: 'Xuất kho', adjustment: 'Điều
 const origins: Record<string, string> = { stock_adjustment: 'Yêu cầu điều chỉnh', goods_receipt: 'Phiếu nhập', order: 'Đơn hàng' };
 const formatSource = (item: Movement) => `${origins[item.source_type] ?? item.source_type} · ${item.source_id}`;
 
-function History() {
-  const variantId = new URLSearchParams(window.location.search).get('variant_id') ?? '';
+function History({ search }: InventorySectionContext) {
+  const variantId = new URLSearchParams(search).get('variant_id') ?? '';
   const [filters, setFilters] = useState({ q: '', from: '', to: '', type: '' });
   const [draft, setDraft] = useState(filters);
   const [page, setPage] = useState(1);
