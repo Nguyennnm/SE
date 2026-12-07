@@ -52,7 +52,10 @@ export function createInventoryRouter(db: Pool, resolveIdentity?: ResolveInvento
     if (!resolveIdentity) throw new AppError('Quyền truy cập kho chưa được kết nối.', 503, 'INVENTORY_AUTH_PENDING');
     const actor = await resolveIdentity(req);
     if (!actor || !actor.id.trim() || !actor.name.trim()) {
-      throw new AppError('Vui lòng đăng nhập để truy cập kho.', 401, 'INVENTORY_UNAUTHENTICATED');
+      if (req.get('authorization')) {
+        throw new AppError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 401, 'AUTH_SESSION_EXPIRED');
+      }
+      throw new AppError('Vui lòng đăng nhập để truy cập kho.', 401, 'AUTH_REQUIRED');
     }
     res.locals.inventoryActor = actor;
     next();
