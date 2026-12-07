@@ -69,15 +69,38 @@ function requireDatabase(): void {
   }
 }
 
-async function getOrCreateCartId(client: PoolClient, token: string): Promise<number> {
-  const result = await client.query<{ id: number }>(
-    `INSERT INTO shopping_carts (guest_token)
-     VALUES ($1)
-     ON CONFLICT (guest_token) DO UPDATE SET updated_at = NOW()
-     RETURNING id`,
-    [token]
-  );
+/** Chủ giỏ: khách vãng lai (guest token trong header X-Cart-Token) hoặc tài khoản đã đăng nhập. */
+export type CartOwner = { userId: number } | { guestToken: string };
+
+const emptyCart = (): Cart => ({ items: [], itemCount: 0, subtotal: 0, couponCode: null, discount: 0, total: 0 });
+
+async function getOrCreateCartId(client: PoolClient, owner: CartOwner): Promise<number> {
+  const result = 'userId' in owner
+    ? await client.query<{ id: number }>(
+      `INSERT INTO shopping_carts (user_id)
+       VALUES ($1)
+       ON CONFLICT (user_id) DO UPDATE SET updated_at = NOW()
+       RETURNING id`,
+      [owner.userId]
+    )
+    : await client.query<{ id: number }>(
+      `INSERT INTO shopping_carts (guest_token)
+       VALUES ($1)
+       ON CONFLICT (guest_token) DO UPDATE SET updated_at = NOW()
+       RETURNING id`,
+      [owner.guestToken]
+    );
   return result.rows[0].id;
+}
+
+async function findCartId(client: PoolClient, owner: CartOwner, lock = true): Promise<number | undefined> {
+  const where = 'userId' in owner ? 'user_id = $1' : 'guest_token = $1';
+  const value = 'userId' in owner ? owner.userId : owner.guestToken;
+  const result = await client.query<{ id: number }>(
+    `SELECT id FROM shopping_carts WHERE ${where}${lock ? ' FOR UPDATE' : ''}`,
+    [value]
+  );
+  return result.rows[0]?.id;
 }
 
 function toCart(rows: CartItemRow[], couponCode: string | null): Cart {
@@ -205,26 +228,28 @@ async function inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promi
   }
 }
 
+export interface CartMergeResult {
+  mergedSkus: string[];
+  adjustedSkus: string[];
+  skippedSkus: string[];
+}
+
 export class CartService {
-  async getCart(token: string): Promise<Cart> {
+  async getCart(owner: CartOwner): Promise<Cart> {
     requireDatabase();
-    const result = await pool.query<{ id: number }>(
-      'SELECT id FROM shopping_carts WHERE guest_token = $1',
-      [token]
-    );
-    if (!result.rows[0]) return { items: [], itemCount: 0, subtotal: 0, couponCode: null, discount: 0, total: 0 };
     const client = await pool.connect();
     try {
-      return await readCart(client, result.rows[0].id);
+      const cartId = await findCartId(client, owner, false);
+      return cartId ? await readCart(client, cartId) : emptyCart();
     } finally {
       client.release();
     }
   }
 
-  async addItem(token: string, sku: string, quantity: number): Promise<Cart> {
+  async addItem(owner: CartOwner, sku: string, quantity: number): Promise<Cart> {
     requireDatabase();
     return inTransaction(async client => {
-      const cartId = await getOrCreateCartId(client, token);
+      const cartId = await getOrCreateCartId(client, owner);
       const variant = await lockSellableVariant(client, sku);
       const existing = await client.query<{ quantity: number }>(
         'SELECT quantity FROM cart_items WHERE cart_id = $1 AND variant_id = $2 FOR UPDATE',
@@ -249,14 +274,10 @@ export class CartService {
     });
   }
 
-  async updateQuantity(token: string, sku: string, quantity: number): Promise<Cart> {
+  async updateQuantity(owner: CartOwner, sku: string, quantity: number): Promise<Cart> {
     requireDatabase();
     return inTransaction(async client => {
-      const cartResult = await client.query<{ id: number }>(
-        'SELECT id FROM shopping_carts WHERE guest_token = $1 FOR UPDATE',
-        [token]
-      );
-      const cartId = cartResult.rows[0]?.id;
+      const cartId = await findCartId(client, owner);
       if (!cartId) throw new AppError('Không tìm thấy giỏ hàng.', 404, 'CART_NOT_FOUND');
       const variant = await lockSellableVariant(client, sku);
       if (quantity > variant.available_stock) {
@@ -274,15 +295,11 @@ export class CartService {
     });
   }
 
-  async removeItem(token: string, sku: string): Promise<Cart> {
+  async removeItem(owner: CartOwner, sku: string): Promise<Cart> {
     requireDatabase();
     return inTransaction(async client => {
-      const cartResult = await client.query<{ id: number }>(
-        'SELECT id FROM shopping_carts WHERE guest_token = $1 FOR UPDATE',
-        [token]
-      );
-      const cartId = cartResult.rows[0]?.id;
-      if (!cartId) return { items: [], itemCount: 0, subtotal: 0, couponCode: null, discount: 0, total: 0 };
+      const cartId = await findCartId(client, owner);
+      if (!cartId) return emptyCart();
       await client.query(
         `DELETE FROM cart_items ci USING product_variants v
          WHERE ci.cart_id = $1 AND ci.variant_id = v.id AND v.sku = $2`,
@@ -294,33 +311,25 @@ export class CartService {
     });
   }
 
-  async clearCart(token: string): Promise<Cart> {
+  async clearCart(owner: CartOwner): Promise<Cart> {
     requireDatabase();
     return inTransaction(async client => {
-      const cartResult = await client.query<{ id: number }>(
-        'SELECT id FROM shopping_carts WHERE guest_token = $1 FOR UPDATE',
-        [token]
-      );
-      const cartId = cartResult.rows[0]?.id;
-      if (!cartId) return { items: [], itemCount: 0, subtotal: 0, couponCode: null, discount: 0, total: 0 };
+      const cartId = await findCartId(client, owner);
+      if (!cartId) return emptyCart();
       await client.query('DELETE FROM cart_items WHERE cart_id = $1', [cartId]);
       await client.query('UPDATE shopping_carts SET coupon_code = NULL WHERE id = $1', [cartId]);
       await client.query('UPDATE shopping_carts SET updated_at = NOW() WHERE id = $1', [cartId]);
-      return { items: [], itemCount: 0, subtotal: 0, couponCode: null, discount: 0, total: 0 };
+      return emptyCart();
     });
   }
 
-  async applyCoupon(token: string, code: string): Promise<Cart> {
+  async applyCoupon(owner: CartOwner, code: string): Promise<Cart> {
     requireDatabase();
     if (code !== 'TECH500K') {
       throw new AppError('Mã giảm giá không hợp lệ.', 400, 'INVALID_COUPON');
     }
     return inTransaction(async client => {
-      const cartResult = await client.query<{ id: number }>(
-        'SELECT id FROM shopping_carts WHERE guest_token = $1 FOR UPDATE',
-        [token]
-      );
-      const cartId = cartResult.rows[0]?.id;
+      const cartId = await findCartId(client, owner);
       if (!cartId) throw new AppError('Giỏ hàng đang trống.', 409, 'COUPON_CART_EMPTY');
       const cart = await readCart(client, cartId);
       if (cart.subtotal < 5_000_000) {
@@ -334,20 +343,78 @@ export class CartService {
     });
   }
 
-  async removeCoupon(token: string): Promise<Cart> {
+  async removeCoupon(owner: CartOwner): Promise<Cart> {
     requireDatabase();
     return inTransaction(async client => {
-      const cartResult = await client.query<{ id: number }>(
-        'SELECT id FROM shopping_carts WHERE guest_token = $1 FOR UPDATE',
-        [token]
-      );
-      const cartId = cartResult.rows[0]?.id;
-      if (!cartId) return { items: [], itemCount: 0, subtotal: 0, couponCode: null, discount: 0, total: 0 };
+      const cartId = await findCartId(client, owner);
+      if (!cartId) return emptyCart();
       await client.query(
         'UPDATE shopping_carts SET coupon_code = NULL, updated_at = NOW() WHERE id = $1',
         [cartId]
       );
       return readCart(client, cartId);
+    });
+  }
+
+  /**
+   * UC19 + UC02: khi khách đăng nhập, gộp giỏ khách (guest token) vào giỏ của tài khoản.
+   * Cộng dồn số lượng cùng SKU nhưng không vượt tồn khả dụng; bỏ qua SKU ngừng bán/hết hàng.
+   * Sau khi gộp, giỏ khách được làm trống để không gộp lại lần nữa.
+   */
+  async mergeGuestCart(userId: number, guestToken: string): Promise<CartMergeResult> {
+    requireDatabase();
+    return inTransaction(async client => {
+      const result: CartMergeResult = { mergedSkus: [], adjustedSkus: [], skippedSkus: [] };
+      const guestCartId = await findCartId(client, { guestToken });
+      if (!guestCartId) return result;
+      const guestItems = await client.query<{ variant_id: number; sku: string; quantity: number; coupon_code: string | null }>(
+        `SELECT ci.variant_id, v.sku, ci.quantity, c.coupon_code
+         FROM cart_items ci
+         JOIN product_variants v ON v.id = ci.variant_id
+         JOIN shopping_carts c ON c.id = ci.cart_id
+         WHERE ci.cart_id = $1 ORDER BY ci.created_at, ci.id`,
+        [guestCartId]
+      );
+      if (!guestItems.rows.length) return result;
+      const userCartId = await getOrCreateCartId(client, { userId });
+      for (const item of guestItems.rows) {
+        let variant: SellableVariantRow;
+        try {
+          variant = await lockSellableVariant(client, item.sku);
+        } catch (error) {
+          if (error instanceof AppError) { result.skippedSkus.push(item.sku); continue; }
+          throw error;
+        }
+        const existing = await client.query<{ quantity: number }>(
+          'SELECT quantity FROM cart_items WHERE cart_id = $1 AND variant_id = $2 FOR UPDATE',
+          [userCartId, variant.id]
+        );
+        const wanted = Number(existing.rows[0]?.quantity ?? 0) + Number(item.quantity);
+        const nextQuantity = Math.min(wanted, variant.available_stock);
+        if (nextQuantity < wanted) result.adjustedSkus.push(item.sku);
+        await client.query(
+          `INSERT INTO cart_items (cart_id, variant_id, quantity, observed_unit_price_vnd)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (cart_id, variant_id) DO UPDATE SET
+             quantity = EXCLUDED.quantity,
+             observed_unit_price_vnd = EXCLUDED.observed_unit_price_vnd,
+             updated_at = NOW()`,
+          [userCartId, variant.id, nextQuantity, variant.unit_price]
+        );
+        result.mergedSkus.push(item.sku);
+      }
+      const guestCoupon = guestItems.rows[0].coupon_code;
+      if (guestCoupon) {
+        await client.query(
+          'UPDATE shopping_carts SET coupon_code = COALESCE(coupon_code, $2) WHERE id = $1',
+          [userCartId, guestCoupon]
+        );
+      }
+      await clearIneligibleCoupon(client, userCartId);
+      await client.query('DELETE FROM cart_items WHERE cart_id = $1', [guestCartId]);
+      await client.query('UPDATE shopping_carts SET coupon_code = NULL, updated_at = NOW() WHERE id = $1', [guestCartId]);
+      await client.query('UPDATE shopping_carts SET updated_at = NOW() WHERE id = $1', [userCartId]);
+      return result;
     });
   }
 }
