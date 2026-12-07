@@ -10,6 +10,7 @@ import { TechnicalFilters } from './components/TechnicalFilters';
 import { PriceFilter } from './components/PriceFilter';
 import { Icon } from './components/Icon';
 import { ProductArt } from './components/ProductArt';
+import { AccountMenu } from './components/account/AccountMenu';
 
 
 const money = (n: number | null) => n == null ? 'Chưa có giá' : new Intl.NumberFormat('vi-VN').format(n) + '₫';
@@ -122,6 +123,11 @@ export default function App() {
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
   const showToast = useCallback((message: string) => { setToast(message); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3500); }, []);
+  // Lời chào sau khi đăng nhập (kèm thông báo gộp giỏ khách nếu có).
+  useEffect(() => {
+    const message = sessionStorage.getItem('techstore-login-toast');
+    if (message) { sessionStorage.removeItem('techstore-login-toast'); showToast(message); }
+  }, [showToast]);
   useEffect(() => {
     getCart(cartToken).then(cart => setCartCount(cart.itemCount))
       .catch(error => showToast(error instanceof Error ? error.message : 'Không tải được số lượng giỏ hàng.'));
@@ -185,6 +191,7 @@ export default function App() {
       <SearchBox value={draft} onChange={setDraft} onSearch={search} criteria={criteria}/>
       <button className={`cart-nav-button ${cartOpen ? 'is-active' : ''}`} aria-label={`Mở giỏ hàng, ${cartCount} sản phẩm`} aria-current={cartOpen ? 'page' : undefined} onClick={openCart}><Icon name="cart"/><span>Giỏ hàng</span><b>{cartCount}</b></button>
       <button className={`saved-button ${savedOnly ? 'is-active' : ''}`} aria-pressed={savedOnly} onClick={() => { setSavedOnly(!savedOnly); setPage(1); }}><Icon name="heart"/><span>Đã lưu</span><b>{saved.length}</b></button>
+      <AccountMenu/>
     </div></header>
     <nav className="category-nav" aria-label="Danh mục"><div className="container nav-inner">{categories.map((c, i) => <button key={c} className={category === c ? 'nav-active' : ''} onClick={() => { reset(); setCategory(c); search(''); }}>{i === 0 && <Icon name="grid" size={16}/>} {c === 'Tất cả' ? 'Tất cả danh mục' : c}</button>)}<span className="nav-help"><Icon name="shield" size={15}/> An tâm chọn công nghệ</span></div></nav>
     <main className={`container ${cartOpen ? 'cart-main' : ''}`}>
