@@ -2,6 +2,10 @@ import express, { type Application } from 'express';
 import cors from 'cors';
 import productRoutes from './modules/catalog/product.routes.js';
 import cartRoutes from './modules/cart/cart.routes.js';
+import authRoutes from './modules/auth/auth.routes.js';
+import usersRoutes from './modules/users/users.routes.js';
+import customerRoutes from './modules/customer/customer.routes.js';
+import reportingRoutes from './modules/reporting/reporting.routes.js';
 import { productController } from './modules/catalog/product.controller.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { isDatabaseConnected, checkDatabaseConnection } from './config/database.js';
@@ -30,6 +34,12 @@ app.get('/api/health', async (_req, res) => {
 // Catalog Module Routes (UC17: Tìm kiếm sản phẩm, UC16: Xem chi tiết)
 app.use('/api/products', productRoutes);
 app.use('/api/cart', cartRoutes);
+
+// PA5 — Tài khoản & phân quyền (UC01–UC08), khách hàng (UC44–UC45), báo cáo (UC48–UC52)
+app.use('/api/auth', authRoutes);
+app.use('/api/admin', usersRoutes);
+app.use('/api/customers', customerRoutes);
+app.use('/api/reports', reportingRoutes);
 
 // Direct aliases to facilitate both Frontend and API testing conventions
 app.get('/api/search', (req, res, next) => productController.searchProducts(req, res, next));
