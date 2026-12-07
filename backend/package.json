@@ -14,6 +14,7 @@
     "test:discovery": "tsx tests/discovery.test.ts",
     "audit:filters": "tsx scripts/audit-filter-coverage.ts",
     "test:variants": "tsx tests/variants.test.ts",
+    "test:accounts": "tsx tests/accounts-integration.test.ts",
     "db:backup": "node scripts/database-backup.mjs backup",
     "db:verify-backup": "node scripts/database-backup.mjs verify"
   },
