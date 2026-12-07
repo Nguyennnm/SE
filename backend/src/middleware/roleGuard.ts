@@ -27,5 +27,13 @@ export function requireRole(...roles: string[]): RequestHandler {
   };
 }
 
-/** Gộp sẵn "đăng nhập + có quyền" thành một mảng middleware. Ví dụ: router.use(...authorize('catalog:manage')) */
-export const authorize = (...permissions: string[]): RequestHandler[] => [requireAuth, requirePermission(...permissions)];
+/**
+ * Gộp "đăng nhập + có quyền" thành MỘT middleware.
+ * Ví dụ (catalog của Khánh): createApp({ authorizeCatalogAdmin: authorize('catalog:manage') })
+ */
+export function authorize(...permissions: string[]): RequestHandler {
+  const check = requirePermission(...permissions);
+  return (req, res, next) => {
+    void requireAuth(req, res, error => (error ? next(error) : check(req, res, next)));
+  };
+}
