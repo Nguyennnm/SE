@@ -77,6 +77,8 @@ function StaffForm({ roles, onCancel, onCreated }: { roles: { code: string; name
   const [errors, setErrors] = useState<FieldErrors>({});
   const [message, setMessage] = useState('');
   const [preview, setPreview] = useState<{ fullName: string; email: string; phone: string; roleCode: string } | null>(null);
+  // Giữ dữ liệu đã nhập khi quay lại form (sau lỗi từ server hoặc bấm "Quay lại sửa") — sửa lỗi B007.
+  const [draft, setDraft] = useState({ fullName: '', email: '', phone: '', roleCode: '' });
   const [busy, setBusy] = useState(false);
   const review = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -86,7 +88,7 @@ function StaffForm({ roles, onCancel, onCreated }: { roles: { code: string; name
     if (!body.fullName.trim()) missing.fullName = 'Vui lòng nhập họ tên.';
     if (!body.email.trim()) missing.email = 'Vui lòng nhập email công việc.';
     if (!body.roleCode) missing.roleCode = 'Vui lòng chọn vai trò.';
-    setErrors(missing); setMessage('');
+    setDraft(body); setErrors(missing); setMessage('');
     if (!Object.keys(missing).length) setPreview(body);   // UC08 bước 5: hiển thị nội dung để xác nhận
   };
   const save = async () => {
@@ -109,11 +111,11 @@ function StaffForm({ roles, onCancel, onCreated }: { roles: { code: string; name
       <div className="adm-form-actions"><button className="adm-btn adm-btn-primary" id="staff-create-confirm" disabled={busy} onClick={save}>{busy ? 'Đang lưu...' : 'Xác nhận cấp tài khoản'}</button>
         <button className="adm-btn" onClick={() => setPreview(null)}>Quay lại sửa</button></div>
     </div> : <form onSubmit={review} noValidate className="adm-form-grid">
-      <Field label="Họ và tên" name="fullName" id="staff-fullname" error={errors.fullName} required/>
-      <Field label="Email công việc" name="email" id="staff-email" type="email" error={errors.email} required/>
-      <Field label="Số điện thoại" name="phone" id="staff-phone" error={errors.phone}/>
+      <Field label="Họ và tên" name="fullName" id="staff-fullname" defaultValue={draft.fullName} error={errors.fullName} required/>
+      <Field label="Email công việc" name="email" id="staff-email" type="email" defaultValue={draft.email} error={errors.email} required/>
+      <Field label="Số điện thoại" name="phone" id="staff-phone" defaultValue={draft.phone} error={errors.phone}/>
       <label className={`acc-field ${errors.roleCode ? 'has-error' : ''}`}><span>Vai trò *</span>
-        <select name="roleCode" id="staff-role" defaultValue=""><option value="" disabled>Chọn vai trò</option>{roles.map(r => <option key={r.code} value={r.code}>{r.name}</option>)}</select>
+        <select name="roleCode" id="staff-role" defaultValue={draft.roleCode}><option value="" disabled>Chọn vai trò</option>{roles.map(r => <option key={r.code} value={r.code}>{r.name}</option>)}</select>
         {errors.roleCode && <small className="acc-error" role="alert">{errors.roleCode}</small>}</label>
       <div className="adm-form-actions"><button className="adm-btn adm-btn-primary" id="staff-review">Tiếp tục</button><button type="button" className="adm-btn" onClick={onCancel}>Hủy</button></div>
     </form>}

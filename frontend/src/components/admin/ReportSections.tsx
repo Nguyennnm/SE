@@ -82,10 +82,11 @@ export function InventoryReportSection() {
   const [applied, setApplied] = useState({ level: 'all', threshold: 5, q: '' });
   const { data, error, loading, reload } = useLoad(() => getInventoryReport(applied), [applied.level, applied.threshold, applied.q]);
   return <>
-    <form className="adm-filters" onSubmit={e => { e.preventDefault(); setApplied({ level, threshold, q }); }}>
+    {/* noValidate: để hệ thống tự báo lỗi ngưỡng không hợp lệ bằng tiếng Việt (sửa lỗi B008) */}
+    <form className="adm-filters" noValidate onSubmit={e => { e.preventDefault(); setApplied({ level, threshold, q }); }}>
       <label>Hiển thị<select id="inventory-level" value={level} onChange={e => setLevel(e.target.value)}>
         <option value="all">Tất cả SKU</option><option value="low">Dưới ngưỡng (sắp hết + hết)</option><option value="out">Chỉ hết hàng</option></select></label>
-      <label>Ngưỡng mặc định<input id="inventory-threshold" type="number" min={0} value={threshold} onChange={e => setThreshold(Number(e.target.value))}/></label>
+      <label>Ngưỡng mặc định<input id="inventory-threshold" type="number" min={0} step={1} value={threshold} onChange={e => setThreshold(e.target.value === '' ? 0 : Number(e.target.value))}/></label>
       <label>Tìm SKU / tên<input id="inventory-q" value={q} onChange={e => setQ(e.target.value)}/></label>
       <button className="adm-btn adm-btn-primary" id="inventory-apply">Xem báo cáo</button>
     </form>
