@@ -27,11 +27,11 @@ interface Adjustment {
   applied_at: string | null;
 }
 
-function Adjustments({ permissions, availableSections }: InventorySectionContext) {
+function Adjustments({ permissions, availableSections, search }: InventorySectionContext) {
   const requestAllowed = permissions.includes('inventory:adjust:request');
   const approveAllowed = permissions.includes('inventory:adjust:approve');
   const applyAllowed = permissions.includes('inventory:adjust:apply');
-  const variantId = new URLSearchParams(window.location.search).get('variant_id') ?? '';
+  const variantId = new URLSearchParams(search).get('variant_id') ?? '';
   const [itemDraft, setItemDraft] = useState('');
   const [itemQuery, setItemQuery] = useState('');
   const [itemPage, setItemPage] = useState(1);

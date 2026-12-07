@@ -8,6 +8,7 @@
 \ir migrations/008_cart_coupons.sql
 \ir 01_import_phongvu_catalog.sql
 \ir migrations/009_orders_best_selling.sql
-\ir migrations/015_inventory_adjustments.sql
 \ir 03_check_import.sql
+\ir migrations/016_accounts_rbac_customers.sql
+\ir migrations/015_inventory_adjustments.sql
 \ir migrations/013_inventory_foundation.sql

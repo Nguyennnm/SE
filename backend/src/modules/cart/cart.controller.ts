@@ -1,17 +1,18 @@
 import type { Request, Response, NextFunction } from 'express';
 import { successResponse } from '../../shared/response.js';
-import { cartService } from './cart.service.js';
+import { cartService, type CartOwner } from './cart.service.js';
 import { validateCartToken, validateCouponCode, validateQuantity, validateSku } from './cart.validation.js';
 
-function cartToken(req: Request): string {
-  const header = req.header('x-cart-token');
-  return validateCartToken(header);
+// Đã đăng nhập (req.auth do optionalAuth gắn) → dùng giỏ của tài khoản; chưa đăng nhập → giỏ khách theo X-Cart-Token.
+function cartOwner(req: Request): CartOwner {
+  if (req.auth) return { userId: req.auth.id };
+  return { guestToken: validateCartToken(req.header('x-cart-token')) };
 }
 
 export class CartController {
   async getCart(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      res.json(successResponse(await cartService.getCart(cartToken(req))));
+      res.json(successResponse(await cartService.getCart(cartOwner(req))));
     } catch (error) { next(error); }
   }
 
@@ -19,7 +20,7 @@ export class CartController {
     try {
       const sku = validateSku(req.body?.sku);
       const quantity = validateQuantity(req.body?.quantity);
-      res.status(201).json(successResponse(await cartService.addItem(cartToken(req), sku, quantity)));
+      res.status(201).json(successResponse(await cartService.addItem(cartOwner(req), sku, quantity)));
     } catch (error) { next(error); }
   }
 
@@ -27,31 +28,40 @@ export class CartController {
     try {
       const sku = validateSku(req.params.sku);
       const quantity = validateQuantity(req.body?.quantity);
-      res.json(successResponse(await cartService.updateQuantity(cartToken(req), sku, quantity)));
+      res.json(successResponse(await cartService.updateQuantity(cartOwner(req), sku, quantity)));
     } catch (error) { next(error); }
   }
 
   async removeItem(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      res.json(successResponse(await cartService.removeItem(cartToken(req), validateSku(req.params.sku))));
+      res.json(successResponse(await cartService.removeItem(cartOwner(req), validateSku(req.params.sku))));
     } catch (error) { next(error); }
   }
 
   async clearCart(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      res.json(successResponse(await cartService.clearCart(cartToken(req))));
+      res.json(successResponse(await cartService.clearCart(cartOwner(req))));
     } catch (error) { next(error); }
   }
 
   async applyCoupon(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      res.json(successResponse(await cartService.applyCoupon(cartToken(req), validateCouponCode(req.body?.code))));
+      res.json(successResponse(await cartService.applyCoupon(cartOwner(req), validateCouponCode(req.body?.code))));
     } catch (error) { next(error); }
   }
 
   async removeCoupon(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      res.json(successResponse(await cartService.removeCoupon(cartToken(req))));
+      res.json(successResponse(await cartService.removeCoupon(cartOwner(req))));
+    } catch (error) { next(error); }
+  }
+
+  /** POST /api/cart/merge — gộp giỏ khách (X-Cart-Token) vào giỏ tài khoản đang đăng nhập. */
+  async mergeGuestCart(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const token = validateCartToken(req.header('x-cart-token'));
+      const merge = await cartService.mergeGuestCart(req.auth!.id, token);
+      res.json(successResponse({ merge, cart: await cartService.getCart({ userId: req.auth!.id }) }));
     } catch (error) { next(error); }
   }
 }
