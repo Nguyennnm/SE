@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { inventoryBase, type InventorySection, type InventorySectionContext } from './InventorySection';
-import { LoadState, StockName, StockQuantities, WarehousePagination, WarehouseTable } from './InventoryControls';
+import { LoadState, StockName, StockQuantities, WarehouseCell, WarehouseResults, WarehouseTable } from './InventoryControls';
 import { dateTime, listPath, qty, useInventory, type InventoryList, type StockItem } from './inventoryApi';
 
 function StockPage({ availableSections, permissions }: InventorySectionContext) {
@@ -30,23 +30,22 @@ function StockPage({ availableSections, permissions }: InventorySectionContext) 
     </form>
     {categories.error && <p className="wh-state" role="alert">Chưa tải được bộ lọc danh mục.</p>}
     <LoadState {...stock} />
-    {stock.data && <>
-      <p className="wh-muted">Tra cứu lúc {dateTime(stock.data.observed_at)}. Nếu số liệu chưa đồng bộ, bấm Làm mới.</p>
+    {stock.data && <WarehouseResults title="Tồn kho theo SKU" icon="box"
+      pagination={stock.data.pagination} onPage={setPage} note={`Tra cứu lúc ${dateTime(stock.data.observed_at)}`}>
       {stock.data.data.length ? <WarehouseTable label="Tồn kho theo SKU"
         headers={['Sản phẩm / SKU', 'Danh mục', 'Tồn thực tế', 'Giữ chỗ', 'Khả dụng', 'Ngưỡng', 'Cập nhật tồn', ...(history || adjust ? ['Thao tác'] : [])]}>
-        {stock.data.data.map(item => <tr key={item.variant_id}>
-          <th scope="row"><StockName item={item} />{!item.is_sellable && <small>Ngừng bán</small>}</th>
-          <td>{item.category_name}</td><StockQuantities item={item} />
-          <td>{item.minimum_available == null ? 'Chưa đặt' : qty(item.minimum_available)}</td>
-          <td>{dateTime(item.stock_updated_at)}</td>
-          {(history || adjust) && <td><div className="wh-actions">
+        {stock.data.data.map(item => <tr key={item.variant_id} role="row">
+          <th role="rowheader" scope="row"><StockName item={item} />{!item.is_sellable && <small>Ngừng bán</small>}</th>
+          <WarehouseCell label="Danh mục">{item.category_name}</WarehouseCell><StockQuantities item={item} />
+          <WarehouseCell label="Ngưỡng">{item.minimum_available == null ? 'Chưa đặt' : qty(item.minimum_available)}</WarehouseCell>
+          <WarehouseCell label="Cập nhật tồn">{dateTime(item.stock_updated_at)}</WarehouseCell>
+          {(history || adjust) && <WarehouseCell kind="action"><div className="wh-actions">
             {history && <a href={`${inventoryBase}/history?variant_id=${item.variant_id}`}>Lịch sử</a>}
             {adjust && item.quantity_on_hand !== null && <a href={`${inventoryBase}/adjustments?variant_id=${item.variant_id}`}>Điều chỉnh</a>}
-          </div></td>}
+          </div></WarehouseCell>}
         </tr>)}
       </WarehouseTable> : <p className="wh-state">Không tìm thấy SKU phù hợp.</p>}
-      <WarehousePagination pagination={stock.data.pagination} onPage={setPage} />
-    </>}
+    </WarehouseResults>}
   </>;
 }
 
