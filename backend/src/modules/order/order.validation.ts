@@ -12,6 +12,34 @@ export interface CheckoutInput {
   confirmedItems: Array<{ sku: string; quantity: number; unitPrice: number }>;
 }
 
+export type PaymentResult = 'paid' | 'failed' | 'cancelled' | 'unverified';
+
+export interface PaymentResultInput {
+  transactionCode: string;
+  orderCode: string;
+  amount: number;
+  result: PaymentResult;
+}
+
+export function validatePaymentResult(body: any): PaymentResultInput {
+  const transactionCode = typeof body?.transactionCode === 'string' ? body.transactionCode.trim() : '';
+  const orderCode = typeof body?.orderCode === 'string' ? body.orderCode.trim() : '';
+  const amount = Number(body?.amount);
+  if (!/^SBX-[A-Z0-9]{12,32}$/.test(transactionCode)) {
+    throw new AppError('Mã giao dịch Sandbox không hợp lệ.', 400, 'INVALID_TRANSACTION_CODE');
+  }
+  if (!orderCode || orderCode.length > 64) {
+    throw new AppError('Mã đơn hàng không hợp lệ.', 400, 'INVALID_ORDER_CODE');
+  }
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new AppError('Số tiền thanh toán không hợp lệ.', 400, 'INVALID_PAYMENT_AMOUNT');
+  }
+  if (!['paid', 'failed', 'cancelled', 'unverified'].includes(body?.result)) {
+    throw new AppError('Kết quả thanh toán không hợp lệ.', 400, 'INVALID_PAYMENT_RESULT');
+  }
+  return { transactionCode, orderCode, amount, result: body.result };
+}
+
 export function validateCheckoutInput(body: any): CheckoutInput {
   const requestKey = typeof body?.requestKey === 'string' ? body.requestKey.trim() : '';
   const fullName = typeof body?.fullName === 'string' ? body.fullName.trim() : '';

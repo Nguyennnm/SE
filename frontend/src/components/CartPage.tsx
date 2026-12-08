@@ -13,7 +13,15 @@ import {
 import { Icon } from './Icon';
 import { ProductImage } from './ProductImage';
 import { getSessionUser } from '../services/session';
-import { checkout, type CheckoutOrder } from '../services/orderApi';
+import {
+  checkout,
+  getSandboxPaymentStatus,
+  startSandboxPayment,
+  submitSandboxPayment,
+  type CheckoutOrder,
+  type SandboxPaymentStart,
+  type PaymentStatus,
+} from '../services/orderApi';
 import '../cart.css';
 import '../cart-design.css';
 
@@ -49,6 +57,9 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutError, setCheckoutError] = useState('');
   const [checkoutResult, setCheckoutResult] = useState<CheckoutOrder | null>(null);
+  const [sandboxStart, setSandboxStart] = useState<SandboxPaymentStart | null>(null);
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus | null>(null);
+  const [paymentError, setPaymentError] = useState('');
   const [requestKey, setRequestKey] = useState('');
   const sessionUser = getSessionUser();
   const [delivery, setDelivery] = useState({
@@ -196,6 +207,41 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
     }
   };
 
+  const startSandbox = async () => {
+    if (!checkoutResult) return;
+    setBusy(true);
+    setPaymentError('');
+    try {
+      const start = await startSandboxPayment(checkoutResult.orderCode);
+      setSandboxStart(start);
+      setPaymentStatus(await getSandboxPaymentStatus(checkoutResult.orderCode));
+    } catch (err) {
+      setPaymentError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Không thể mở cổng Sandbox.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitSandboxResult = async (result: 'paid' | 'failed' | 'cancelled' | 'unverified') => {
+    if (!checkoutResult || !sandboxStart) return;
+    setBusy(true);
+    setPaymentError('');
+    try {
+      await submitSandboxPayment({
+        transactionCode: sandboxStart.transactionCode,
+        orderCode: checkoutResult.orderCode,
+        amount: sandboxStart.amount,
+        result,
+      });
+      setPaymentStatus(await getSandboxPaymentStatus(checkoutResult.orderCode));
+      setSandboxStart(null);
+    } catch (err) {
+      setPaymentError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Không thể ghi nhận kết quả thanh toán.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const changedItems = cart.items.filter(item => item.priceChanged || item.quantity > item.availableStock);
   const invalidQuantity = cart.items.some(item => {
     const value = quantityDrafts[item.sku];
@@ -310,8 +356,32 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
       <p>Mã đơn: <strong>{checkoutResult.orderCode}</strong> · Trạng thái: <strong>{checkoutResult.status === 'pending' ? 'Chờ xác nhận' : checkoutResult.status}</strong></p>
       <p>Thanh toán: <strong>{checkoutResult.paymentMethod === 'cod'
         ? 'Thanh toán khi nhận hàng'
-        : 'Sandbox - đang chờ thanh toán'}</strong></p>
+        : paymentStatus?.paymentStatus === 'paid'
+          ? 'Sandbox - đã thanh toán'
+          : paymentStatus?.paymentStatus === 'failed'
+            ? 'Sandbox - thanh toán thất bại'
+            : paymentStatus?.paymentStatus === 'cancelled'
+              ? 'Sandbox - đã hủy'
+              : paymentStatus?.paymentStatus === 'unverified'
+                ? 'Sandbox - chưa xác minh'
+                : 'Sandbox - đang chờ thanh toán'}</strong></p>
       <p>Tổng tiền: <strong>{money(checkoutResult.total)}</strong></p>
+      {checkoutResult.paymentMethod === 'sandbox' && <div className="cart-sandbox-actions">
+        {!sandboxStart && paymentStatus?.paymentStatus !== 'paid' && (
+          <button className="cart-primary" onClick={startSandbox} disabled={busy}>Mở thanh toán Sandbox</button>
+        )}
+        {sandboxStart && <>
+          <p>Mã giao dịch: <strong>{sandboxStart.transactionCode}</strong></p>
+          <p>Số tiền: <strong>{money(sandboxStart.amount)}</strong></p>
+          <div className="cart-sandbox-buttons">
+            <button onClick={() => submitSandboxResult('paid')} disabled={busy}>Thanh toán thành công</button>
+            <button onClick={() => submitSandboxResult('failed')} disabled={busy}>Thất bại</button>
+            <button onClick={() => submitSandboxResult('cancelled')} disabled={busy}>Hủy</button>
+            <button onClick={() => submitSandboxResult('unverified')} disabled={busy}>Timeout</button>
+          </div>
+        </>}
+        {paymentError && <p className="cart-coupon-error" role="alert">{paymentError}</p>}
+      </div>}
     </div>}
 
     {checkoutOpen && <div className="cart-checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
