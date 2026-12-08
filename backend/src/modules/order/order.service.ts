@@ -19,6 +19,30 @@ export interface CheckoutOrder {
   items: Array<{ sku: string; name: string; quantity: number; unitPrice: number }>;
 }
 
+export interface TrackedOrder {
+  id: number;
+  orderCode: string;
+  status: string;
+  paymentMethod: 'cod' | 'sandbox';
+  paymentStatus: string;
+  subtotal: number;
+  discount: number;
+  total: number;
+  createdAt: string;
+  fullName: string;
+  phone: string;
+  shippingAddress: string;
+  items: Array<{ sku: string; name: string; quantity: number; unitPrice: number }>;
+  history: Array<{ status: string; note: string | null; createdAt: string }>;
+  paymentTransactions: Array<{
+    transactionCode: string;
+    amount: number;
+    status: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+}
+
 interface CartRow {
   cart_id: number;
   variant_id: number;
@@ -133,6 +157,117 @@ async function readCart(client: PoolClient, userId: number): Promise<CartRow[]> 
 }
 
 export class OrderService {
+  async listOrders(user: AuthUser): Promise<Array<{
+    id: number; orderCode: string; status: string; paymentMethod: string; paymentStatus: string;
+    total: number; createdAt: string; itemCount: number;
+  }>> {
+    requireDatabase();
+    const result = await pool.query<{
+      id: number; order_code: string; status: string; payment_method: string; payment_status: string;
+      total_vnd: number; created_at: Date; item_count: number;
+    }>(
+      `SELECT o.id, o.order_code, o.status, o.payment_method, o.payment_status,
+              o.total_vnd, o.created_at,
+              COALESCE(SUM(oi.quantity), 0)::int AS item_count
+       FROM orders o
+       LEFT JOIN order_items oi ON oi.order_id = o.id
+       WHERE o.user_id = $1
+       GROUP BY o.id
+       ORDER BY o.created_at DESC, o.id DESC`,
+      [user.id]
+    );
+    return result.rows.map(row => ({
+      id: Number(row.id),
+      orderCode: row.order_code,
+      status: row.status,
+      paymentMethod: row.payment_method,
+      paymentStatus: row.payment_status,
+      total: Number(row.total_vnd),
+      createdAt: new Date(row.created_at).toISOString(),
+      itemCount: Number(row.item_count),
+    }));
+  }
+
+  async orderDetail(user: AuthUser, orderCode: string): Promise<TrackedOrder> {
+    requireDatabase();
+    const found = await pool.query<{
+      id: number; order_code: string; status: string; payment_method: 'cod' | 'sandbox';
+      payment_status: string; subtotal_vnd: number; discount_vnd: number; total_vnd: number;
+      created_at: Date; full_name: string | null; phone: string | null; shipping_address: string | null;
+    }>(
+      `SELECT id, order_code, status, payment_method, payment_status,
+              subtotal_vnd, discount_vnd, total_vnd, created_at,
+              full_name, phone, shipping_address
+       FROM orders
+       WHERE order_code = $1 AND user_id = $2`,
+      [orderCode, user.id]
+    );
+    const row = found.rows[0];
+    if (!row) throw new AppError('Không tìm thấy đơn hàng hoặc đơn hàng không thuộc tài khoản của bạn.', 404, 'ORDER_NOT_FOUND');
+
+    const [items, history, paymentTransactions] = await Promise.all([
+      pool.query<{ sku: string; name: string; quantity: number; unit_price_vnd: number }>(
+        `SELECT v.sku, COALESCE(v.variant_name, p.model_name) AS name,
+                oi.quantity, oi.unit_price_vnd
+         FROM order_items oi
+         JOIN product_variants v ON v.id = oi.variant_id
+         JOIN products p ON p.id = v.product_id
+         WHERE oi.order_id = $1
+         ORDER BY v.sku`,
+        [row.id]
+      ),
+      pool.query<{ status: string; note: string | null; created_at: Date }>(
+        `SELECT status, note, created_at
+         FROM order_status_history
+         WHERE order_id = $1
+         ORDER BY created_at ASC, id ASC`,
+        [row.id]
+      ),
+      pool.query<{
+        transaction_code: string; amount_vnd: number; status: string;
+        created_at: Date; updated_at: Date;
+      }>(
+        `SELECT transaction_code, amount_vnd, status, created_at, updated_at
+         FROM payment_transactions
+         WHERE order_id = $1
+         ORDER BY created_at ASC, id ASC`,
+        [row.id]
+      ),
+    ]);
+    return {
+      id: Number(row.id),
+      orderCode: row.order_code,
+      status: row.status,
+      paymentMethod: row.payment_method,
+      paymentStatus: row.payment_status,
+      subtotal: Number(row.subtotal_vnd),
+      discount: Number(row.discount_vnd),
+      total: Number(row.total_vnd),
+      createdAt: new Date(row.created_at).toISOString(),
+      fullName: row.full_name ?? '',
+      phone: row.phone ?? '',
+      shippingAddress: row.shipping_address ?? '',
+      items: items.rows.map(item => ({
+        sku: item.sku,
+        name: item.name,
+        quantity: Number(item.quantity),
+        unitPrice: Number(item.unit_price_vnd),
+      })),
+      history: history.rows.map(entry => ({
+        status: entry.status,
+        note: entry.note,
+        createdAt: new Date(entry.created_at).toISOString(),
+      })),
+      paymentTransactions: paymentTransactions.rows.map(transaction => ({
+        transactionCode: transaction.transaction_code,
+        amount: Number(transaction.amount_vnd),
+        status: transaction.status,
+        createdAt: new Date(transaction.created_at).toISOString(),
+        updatedAt: new Date(transaction.updated_at).toISOString(),
+      })),
+    };
+  }
+
   async checkout(user: AuthUser, input: CheckoutInput): Promise<{ order: CheckoutOrder; repeated: boolean }> {
     requireDatabase();
     return inTransaction(async client => {
@@ -241,6 +376,11 @@ export class OrderService {
         ]
       );
       const orderId = Number(order.rows[0].id);
+      await client.query(
+        `INSERT INTO order_status_history (order_id, status, note)
+         VALUES ($1, 'pending', 'Đơn hàng đã được tạo')`,
+        [orderId]
+      );
 
       for (const row of cart) {
         await client.query(
