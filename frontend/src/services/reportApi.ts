@@ -39,6 +39,34 @@ export interface InventoryMovementHistory {
   movements: { type: string; onHandDelta: number; reservedDelta: number; reason: string; referenceCode: string | null; changedBy: string | null; createdAt: string }[];
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
 }
+export interface InventoryMovement {
+  id: string;
+  sku: string;
+  productName: string;
+  type: string;
+  onHandBefore: number | null;
+  onHandAfter: number | null;
+  reservedBefore: number | null;
+  reservedAfter: number | null;
+  onHandDelta: number;
+  reservedDelta: number;
+  reason: string;
+  referenceCode: string | null;
+  changedBy: string | null;
+  createdAt: string;
+}
+export interface InventoryMovementSearch {
+  from: string;
+  to: string;
+  q: string;
+  type: string;
+  page: number;
+  pageSize: number;
+}
+export interface InventoryMovementSearchResult {
+  movements: InventoryMovement[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+}
 export interface OrderStatusReport {
   period: Period; generatedAt: string; total: number; byStatus: StatusCount[]; cancellationRate: number; averageConfirmHours: number | null;
   selectedStatus: string | null;
@@ -56,6 +84,10 @@ export const getInventoryMovementHistory = async (sku: string, page = 1, pageSiz
   (await apiClient.get<Envelope<InventoryMovementHistory>>(
     `/inventory/${encodeURIComponent(sku)}/history${qs({ page, pageSize })}`
   )).data.data;
+export const searchInventoryMovements = async (params: InventoryMovementSearch) =>
+  (await apiClient.get<Envelope<InventoryMovementSearchResult>>(`/inventory/movements${qs({ ...params })}`)).data.data;
+export const getInventoryMovementDetail = async (id: string) =>
+  (await apiClient.get<Envelope<InventoryMovement>>(`/inventory/movements/${encodeURIComponent(id)}`)).data.data;
 export const getOrderStatusReport = (params: Period & { status?: string }) => get<OrderStatusReport>('order-status', { ...params });
 
 export const ORDER_STATUS_LABEL: Record<string, string> = {

@@ -310,11 +310,11 @@ export class OrderService {
         [order.id]
       );
       for (const item of orderItems.rows) {
-        const released = await client.query(
+        const released = await client.query<{ quantity_on_hand: number; quantity_reserved: number }>(
           `UPDATE inventory_items
            SET quantity_reserved = quantity_reserved - $2, updated_at = NOW()
            WHERE variant_id = $1 AND quantity_reserved >= $2
-           RETURNING id`,
+           RETURNING quantity_on_hand, quantity_reserved`,
           [item.variant_id, item.quantity]
         );
         if (!released.rowCount) {
@@ -322,9 +322,15 @@ export class OrderService {
         }
         await client.query(
           `INSERT INTO inventory_movements
-             (variant_id, movement_type, quantity_reserved_delta, reason, reference_code, changed_by)
-           VALUES ($1, 'release', $2, $3, $4, $5)`,
-          [item.variant_id, -item.quantity, `Khách hàng hủy đơn. Lý do: ${reason}`, orderCode, user.id]
+             (variant_id, movement_type, quantity_reserved_delta,
+              quantity_on_hand_before, quantity_on_hand_after, quantity_reserved_before, quantity_reserved_after,
+              reason, reference_code, changed_by)
+           VALUES ($1, 'release', $2, $3, $3, $4, $5, $6, $7, $8)`,
+          [
+            item.variant_id, -item.quantity, Number(released.rows[0].quantity_on_hand),
+            Number(released.rows[0].quantity_reserved) + item.quantity, Number(released.rows[0].quantity_reserved),
+            `Khách hàng hủy đơn. Lý do: ${reason}`, orderCode, user.id,
+          ]
         );
       }
 
@@ -489,17 +495,27 @@ export class OrderService {
            VALUES ($1, $2, $3, $4)`,
           [orderId, row.variant_id, row.quantity, row.unit_price]
         );
-        await client.query(
+        const reserved = await client.query<{ quantity_on_hand: number; quantity_reserved: number }>(
           `UPDATE inventory_items
            SET quantity_reserved = quantity_reserved + $2, updated_at = NOW()
-           WHERE variant_id = $1`,
+           WHERE variant_id = $1
+           RETURNING quantity_on_hand, quantity_reserved`,
           [row.variant_id, row.quantity]
         );
+        if (!reserved.rowCount) {
+          throw new AppError('Không tìm thấy bản ghi tồn kho để giữ chỗ; đơn hàng chưa được tạo.', 409, 'ORDER_RESERVATION_MISMATCH');
+        }
         await client.query(
           `INSERT INTO inventory_movements
-             (variant_id, movement_type, quantity_reserved_delta, reason, reference_code, changed_by)
-           VALUES ($1, 'reservation', $2, $3, $4, $5)`,
-          [row.variant_id, row.quantity, 'Giữ chỗ hàng cho đơn trực tuyến', orderCode, user.id]
+             (variant_id, movement_type, quantity_reserved_delta,
+              quantity_on_hand_before, quantity_on_hand_after, quantity_reserved_before, quantity_reserved_after,
+              reason, reference_code, changed_by)
+           VALUES ($1, 'reservation', $2, $3, $3, $4, $5, $6, $7, $8)`,
+          [
+            row.variant_id, row.quantity, Number(reserved.rows[0].quantity_on_hand),
+            Number(reserved.rows[0].quantity_reserved) - row.quantity, Number(reserved.rows[0].quantity_reserved),
+            'Giữ chỗ hàng cho đơn trực tuyến', orderCode, user.id,
+          ]
         );
       }
 

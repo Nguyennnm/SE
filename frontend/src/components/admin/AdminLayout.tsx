@@ -4,6 +4,7 @@ import { hasPermission } from '../../services/session';
 import { useSessionUser } from '../account/ui';
 import { DashboardSection } from './DashboardSection';
 import { SalesReportSection, ProductReportSection, InventoryReportSection, OrderStatusSection } from './ReportSections';
+import { InventoryMovementSection } from './InventoryMovementSection';
 import { CustomersSection } from './CustomersSection';
 import { StaffSection } from './StaffSection';
 import { RolesSection } from './RolesSection';
@@ -17,6 +18,7 @@ const sections: Section[] = [
   { path: 'doanh-thu', label: 'Doanh thu', title: 'Báo cáo bán hàng và doanh thu', uc: 'UC49', permissions: ['reports:view'], Content: SalesReportSection },
   { path: 'san-pham', label: 'Doanh số sản phẩm', title: 'Báo cáo doanh số sản phẩm', uc: 'UC50', permissions: ['reports:view'], Content: ProductReportSection },
   { path: 'ton-kho', label: 'Tồn kho', title: 'Theo dõi mức tồn kho', uc: 'UC33 · UC51', permissions: ['reports:view', 'inventory:read'], Content: InventoryReportSection },
+  { path: 'lich-su-kho', label: 'Lịch sử kho', title: 'Lịch sử biến động kho', uc: 'UC36', permissions: ['inventory:history'], Content: InventoryMovementSection },
   { path: 'trang-thai-don', label: 'Trạng thái đơn', title: 'Báo cáo trạng thái đơn hàng', uc: 'UC52', permissions: ['reports:view'], Content: OrderStatusSection },
   { path: 'khach-hang', label: 'Khách hàng', title: 'Hồ sơ khách hàng', uc: 'UC44–UC45', permissions: ['customers:read'], Content: CustomersSection },
   { path: 'tai-khoan', label: 'Tài khoản nhân viên', title: 'Quản lý tài khoản nhân viên', uc: 'UC08', permissions: ['users:manage'], Content: StaffSection },
