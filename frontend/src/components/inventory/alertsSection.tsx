@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { InventorySection, InventorySectionContext } from './InventorySection';
-import { LoadState, StockName, WarehousePagination, WarehouseTable } from './InventoryControls';
+import { LoadState, StockName, WarehouseCell, WarehouseDialog, WarehouseResults, WarehouseStatus, WarehouseTable } from './InventoryControls';
 import { dateTime, errorText, inventoryRequest, listPath, qty, useInventory,
   type InventoryList, type StockItem } from './inventoryApi';
 
@@ -8,6 +8,7 @@ const statusLabels = {
   low: 'Sắp hết hàng', handled: 'Đã xử lý', missing: 'Chưa đủ dữ liệu tồn',
   normal: 'Đủ ngưỡng', unconfigured: 'Chưa đặt ngưỡng',
 };
+const alertTones = { low: 'warning', handled: 'info', missing: 'neutral', normal: 'success', unconfigured: 'neutral' } as const;
 interface AlertItem extends StockItem {
   alert_status: keyof typeof statusLabels;
   stock_token: string | null;
@@ -44,6 +45,8 @@ function Alerts({ permissions }: InventorySectionContext) {
     } finally { setPending(false); }
   }
 
+  function closeThreshold() { setSelected(undefined); setError(''); }
+
   return <>
     <form className="wh-toolbar" onSubmit={event => { event.preventDefault(); setPage(1); setQ(draft.trim()); }}>
       <label>Tìm sản phẩm hoặc SKU<input type="search" maxLength={200} value={draft} onChange={event => setDraft(event.target.value)} /></label>
@@ -53,10 +56,9 @@ function Alerts({ permissions }: InventorySectionContext) {
       <button type="submit" className="wh-primary">Tìm</button><button type="button" onClick={alerts.refresh}>Làm mới</button>
     </form>
     {notice && <p className="wh-ok" role="status">{notice}</p>}
-    {error && <p className="wh-error" role="alert">{error}</p>}
-    {selected && <section className="wh-panel" aria-label="Cấu hình ngưỡng">
-      <h2>Ngưỡng tối thiểu cho {selected.sku}</h2>
-      <form className="wh-toolbar" key={selected.variant_id} onSubmit={event => {
+    {!selected && error && <p className="wh-error" role="alert">{error}</p>}
+    {selected && <WarehouseDialog title={`Ngưỡng tối thiểu cho ${selected.sku}`} label="Cấu hình ngưỡng" icon="bell" busy={pending} close={closeThreshold}>
+      <form className="wh-form" key={selected.variant_id} onSubmit={event => {
         event.preventDefault();
         const value = new FormData(event.currentTarget).get('minimum');
         if (typeof value !== 'string' || value === '') { setError('Nhập ngưỡng tối thiểu.'); return; }
@@ -64,28 +66,31 @@ function Alerts({ permissions }: InventorySectionContext) {
       }}>
         <label>Số lượng khả dụng tối thiểu<input name="minimum" type="number" min={0} max={2147483647} step={1}
           required defaultValue={selected.minimum_available ?? ''} /></label>
-        <button type="submit" className="wh-primary" disabled={pending}>Lưu ngưỡng</button>
-        <button type="button" disabled={pending} onClick={() => { setSelected(undefined); setError(''); }}>Hủy</button>
+        {error && <p className="wh-error" role="alert">{error}</p>}
+        <div className="wh-actions"><button type="button" disabled={pending} onClick={closeThreshold}>Hủy</button>
+          <button type="submit" className="wh-primary" disabled={pending}>Lưu ngưỡng</button></div>
       </form>
-    </section>}
+    </WarehouseDialog>}
     <LoadState {...alerts} />
-    {alerts.data && <>
-      <p className="wh-muted">Kiểm tra cảnh báo lúc {dateTime(alerts.data.observed_at)}. Cảnh báo xuất hiện khi tồn khả dụng thấp hơn ngưỡng.</p>
+    {alerts.data && <WarehouseResults title="Cảnh báo theo SKU" icon="bell"
+      pagination={alerts.data.pagination} onPage={setPage} note={`Kiểm tra lúc ${dateTime(alerts.data.observed_at)}`}>
       {alerts.data.data.length ? <WarehouseTable label="Cảnh báo tồn theo SKU"
         headers={['Sản phẩm / SKU', 'Khả dụng', 'Ngưỡng', 'Trạng thái', 'Cập nhật tồn', ...(manage ? ['Thao tác'] : [])]}>
-        {alerts.data.data.map(item => <tr key={item.variant_id}>
-          <th scope="row"><StockName item={item} /></th><td>{qty(item.quantity_available)}</td><td>{qty(item.minimum_available)}</td>
-          <td>{statusLabels[item.alert_status]}{item.acknowledged_at && <small>{dateTime(item.acknowledged_at)}</small>}</td>
-          <td>{dateTime(item.stock_updated_at)}</td>
-          {manage && <td><div className="wh-actions">
+        {alerts.data.data.map(item => <tr key={item.variant_id} role="row">
+          <th role="rowheader" scope="row"><StockName item={item} /></th>
+          <WarehouseCell kind="number" label="Khả dụng">{qty(item.quantity_available)}</WarehouseCell>
+          <WarehouseCell kind="number" label="Ngưỡng">{qty(item.minimum_available)}</WarehouseCell>
+          <WarehouseCell label="Trạng thái"><WarehouseStatus tone={alertTones[item.alert_status]}>{statusLabels[item.alert_status]}</WarehouseStatus>
+            {item.acknowledged_at && <small>{dateTime(item.acknowledged_at)}</small>}</WarehouseCell>
+          <WarehouseCell label="Cập nhật tồn">{dateTime(item.stock_updated_at)}</WarehouseCell>
+          {manage && <WarehouseCell kind="action"><div className="wh-actions">
             <button disabled={pending} onClick={() => { setSelected(item); setError(''); }}>Cấu hình ngưỡng</button>
             {item.alert_status === 'low' && <button disabled={pending} onClick={() =>
               void save(item, 'acknowledge', { stock_token: item.stock_token, config_token: item.config_token })}>Đánh dấu đã xử lý</button>}
-          </div></td>}
+          </div></WarehouseCell>}
         </tr>)}
       </WarehouseTable> : <p className="wh-state">Không có SKU khớp bộ lọc.</p>}
-      <WarehousePagination pagination={alerts.data.pagination} onPage={setPage} />
-    </>}
+    </WarehouseResults>}
   </>;
 }
 
