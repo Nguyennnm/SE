@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { listAdminCatalog, saveAdminCatalog, type AdminCatalogInput, type AdminCatalogRecord } from '../../services/catalogAdminApi';
 import type { Pagination } from '../../services/productApi';
+import { Icon } from '../Icon';
 
 export interface CatalogManagerProps<T extends AdminCatalogRecord> {
   resource: string;
@@ -19,8 +20,8 @@ export interface CatalogManagerProps<T extends AdminCatalogRecord> {
 const statusDefaults = { active: 'Đang sử dụng', inactive: 'Ngừng sử dụng', enable: 'Dùng lại', disable: 'Ngừng sử dụng' };
 const message = (error: unknown) => error instanceof Error ? error.message : 'Có lỗi xảy ra. Vui lòng thử lại.';
 
-function CatalogDialog({ title, busy, close, children }: {
-  title: string; busy: boolean; close: () => void; children: ReactNode;
+function CatalogDialog({ title, busy, close, children, editor = false }: {
+  title: string; busy: boolean; close: () => void; children: ReactNode; editor?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -28,11 +29,12 @@ function CatalogDialog({ title, busy, close, children }: {
     if (element && !element.open) element.showModal();
   }, []);
   return (
-    <dialog ref={dialog} className="ca-dialog" aria-labelledby="ca-dialog-title"
+    <dialog ref={dialog} className={`ca-dialog${editor ? ' ca-editor' : ''}`} aria-labelledby="ca-dialog-title"
       onCancel={event => { event.preventDefault(); if (!busy) close(); }}>
       <div className="ca-dialog-heading">
+        <span className="ca-icon"><Icon name={editor ? 'edit' : 'info'} /></span>
         <h2 id="ca-dialog-title">{title}</h2>
-        <button type="button" className="ca-close" aria-label="Đóng" disabled={busy} onClick={close}>×</button>
+        <button type="button" className="ca-close" aria-label="Đóng" disabled={busy} onClick={close}><Icon name="close" size={18} /></button>
       </div>
       {children}
     </dialog>
@@ -127,13 +129,26 @@ export function CatalogManager<T extends AdminCatalogRecord>({ resource, noun, c
 
   const existing = action?.kind === 'edit' ? action.item : undefined;
   const statusAction = action?.kind === 'status' && action.item.is_active ? statusLabels.disable : statusLabels.enable;
+  const resourceIcon = resource === 'brands' ? 'tag' : resource === 'categories' ? 'grid' : 'box';
   return (
     <>
+      {notice && <p className="ca-notice" role="status"><Icon name="check" size={16} />{notice}</p>}
+      <section className="ca-results" aria-labelledby="ca-results-title" aria-busy={loading}>
+      <div className="ca-results-heading">
+        <div className="ca-results-title"><span className="ca-icon"><Icon name={resourceIcon} size={19} /></span>
+          <h2 id="ca-results-title">Danh sách {noun}</h2>
+          {pagination && !loading && !error && <span className="ca-total" title={`${pagination.total} kết quả`}>{pagination.total.toLocaleString('vi-VN')}</span>}
+        </div>
+        <button type="button" className="ca-button ca-primary ca-add" disabled={loading || Boolean(error) || createDisabled}
+          onClick={() => open({ kind: 'edit' })}><Icon name="plus" size={17} /> Thêm {noun}</button>
+      </div>
       <div className="ca-toolbar">
         <form role="search" onSubmit={event => { event.preventDefault(); setQuery(keyword.trim()); setPage(1); }}>
-          <label className="ca-visually-hidden" htmlFor="ca-search">Tìm theo tên hoặc mã</label>
-          <input id="ca-search" type="search" placeholder="Tìm theo tên hoặc mã" value={keyword}
-            maxLength={200} onChange={event => setKeyword(event.target.value)} />
+          <label className="ca-search-field"><Icon name="search" size={17} />
+            <span className="ca-visually-hidden">Tìm theo tên hoặc mã</span>
+            <input id="ca-search" type="search" placeholder="Tìm theo tên hoặc mã" value={keyword}
+              maxLength={200} onChange={event => setKeyword(event.target.value)} />
+          </label>
           <button type="submit" className="ca-button">Tìm</button>
         </form>
         <label className="ca-visually-hidden" htmlFor="ca-filter-status">Trạng thái</label>
@@ -143,32 +158,33 @@ export function CatalogManager<T extends AdminCatalogRecord>({ resource, noun, c
           <option value="inactive">{statusLabels.inactive}</option>
         </select>
         <div className="ca-extra-filters" onChange={() => setPage(1)}>{filterControls}</div>
-        <button type="button" className="ca-button ca-primary ca-add" disabled={loading || Boolean(error) || createDisabled}
-          onClick={() => open({ kind: 'edit' })}>Thêm {noun}</button>
       </div>
-      {notice && <p className="ca-notice" role="status">{notice}</p>}
       {error ? (
         <div className="ca-state" role="alert">
+          <span className="ca-icon"><Icon name="info" /></span>
           <p>{error}</p>
           <button type="button" className="ca-button" onClick={() => setRevision(value => value + 1)}>Thử lại</button>
         </div>
       ) : loading ? <p className="ca-state" role="status">Đang tải dữ liệu…</p> : !items.length ? (
-        <p className="ca-state">Không tìm thấy {noun} phù hợp.</p>
+        <div className="ca-state"><span className="ca-icon"><Icon name="search" /></span>
+          <p>Không tìm thấy {noun} phù hợp.</p></div>
       ) : (
-        <div className="ca-results">
+        <>
           <div className="ca-table-wrap" role="region" aria-label={`Danh sách ${noun}`} tabIndex={0}>
-            <table className="ca-table">
-              <thead><tr><th scope="col">Tên / Mã</th>
-                {columns.map(column => <th key={column.title} scope="col">{column.title}</th>)}
-                <th scope="col">Trạng thái</th><th scope="col">Thao tác</th></tr></thead>
-              <tbody>{items.map(item => (
-                <tr key={item.id}>
-                  <th scope="row"><strong>{item.name}</strong><code>{item.code}</code></th>
-                  {columns.map(column => <td key={column.title}>{column.cell(item)}</td>)}
-                  <td><span className={`ca-status ${item.is_active ? 'ca-active' : 'ca-inactive'}`}>
+            <table className="ca-table" role="table">
+              <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Tên / Mã</th>
+                {columns.map(column => <th key={column.title} role="columnheader" scope="col">{column.title}</th>)}
+                <th role="columnheader" scope="col">Trạng thái</th><th role="columnheader" scope="col">Thao tác</th></tr></thead>
+              <tbody role="rowgroup">{items.map(item => (
+                <tr key={item.id} role="row">
+                  <th role="rowheader" scope="row"><span className="ca-identity"><span className="ca-row-icon"><Icon name={resourceIcon} size={17} /></span>
+                    <span><strong>{item.name}</strong><code>{item.code}</code></span></span></th>
+                  {columns.map(column => <td key={column.title} role="cell" className="ca-data-cell">
+                    <span className="ca-mobile-label" aria-hidden="true">{column.title}</span>{column.cell(item)}</td>)}
+                  <td role="cell" className="ca-status-cell"><span className={`ca-status ${item.is_active ? 'ca-active' : 'ca-inactive'}`}>
                     {item.is_active ? statusLabels.active : statusLabels.inactive}
                   </span></td>
-                  <td><div className="ca-row-actions">
+                  <td role="cell" className="ca-actions-cell"><div className="ca-row-actions">
                     <button type="button" className="ca-text-button" aria-label={`Sửa ${item.name}`}
                       disabled={createDisabled} onClick={() => open({ kind: 'edit', item })}>Sửa</button>
                     <button type="button" className="ca-text-button" onClick={() => open({ kind: 'status', item })}>
@@ -186,10 +202,11 @@ export function CatalogManager<T extends AdminCatalogRecord>({ resource, noun, c
               <button className="ca-button" type="button" disabled={page >= pagination.totalPages} onClick={() => setPage(page + 1)}>Sau</button>
             </div>
           </div>}
-        </div>
+        </>
       )}
+      </section>
 
-      {action?.kind === 'edit' && <CatalogDialog title={`${existing ? 'Sửa' : 'Thêm'} ${noun}`} busy={busy}
+      {action?.kind === 'edit' && <CatalogDialog title={`${existing ? 'Sửa' : 'Thêm'} ${noun}`} busy={busy} editor
         close={() => setAction(undefined)}>
         <form className="ca-form" onSubmit={submit}>
           <div className="ca-form-grid">
