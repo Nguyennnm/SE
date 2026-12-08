@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { inventoryBase, type InventorySection, type InventorySectionContext } from './InventorySection';
-import { LoadState, StockName, WarehousePagination, WarehouseTable } from './InventoryControls';
+import { LoadState, StockName, WarehouseCell, WarehouseDialog, WarehouseResults, WarehouseStatus, WarehouseTable } from './InventoryControls';
 import { dateTime, listPath, qty, useInventory, type InventoryList } from './inventoryApi';
 
 interface Movement {
@@ -49,8 +49,7 @@ function History({ search }: InventorySectionContext) {
       {variantId && <a href={`${inventoryBase}/history`}>Bỏ lọc SKU đã chọn</a>}
     </form>
     <LoadState {...history} />
-    {selected && <section className="wh-panel" aria-label="Chi tiết biến động">
-      <h2>Biến động #{selected}</h2>
+    {selected && <WarehouseDialog title={`Biến động #${selected}`} label="Chi tiết biến động" icon="history" close={() => setSelected(undefined)}>
       <LoadState {...details} />
       {item && <dl className="wh-pairs">
         <dt>SKU</dt><dd>{item.sku} · {item.product_name}</dd>
@@ -63,19 +62,21 @@ function History({ search }: InventorySectionContext) {
         <dt>Lý do</dt><dd>{item.reason || '—'}</dd>
       </dl>}
       <button onClick={() => setSelected(undefined)}>Đóng chi tiết</button>
-    </section>}
-    {history.data && <>
+    </WarehouseDialog>}
+    {history.data && <WarehouseResults title="Nhật ký biến động" icon="history" pagination={history.data.pagination} onPage={setPage}>
       {history.data.data.length ? <WarehouseTable label="Lịch sử biến động kho"
         headers={['Sản phẩm / SKU', 'Loại', 'Tồn trước → sau', 'Người thực hiện', 'Thời điểm', 'Chứng từ', 'Chi tiết']}>
-        {history.data.data.map(item => <tr key={item.id}>
-          <th scope="row"><StockName item={item} /></th><td>{types[item.movement_type]}</td>
-          <td>{qty(item.on_hand_before)} → {qty(item.on_hand_after)}</td><td>{item.actor_name}</td>
-          <td>{dateTime(item.occurred_at)}</td><td>{formatSource(item)}</td>
-          <td><button aria-label={`Xem biến động ${item.id}`} onClick={() => setSelected(item.id)}>Xem</button></td>
+        {history.data.data.map(item => <tr key={item.id} role="row">
+          <th role="rowheader" scope="row"><StockName item={item} /></th>
+          <WarehouseCell label="Loại"><WarehouseStatus tone="info">{types[item.movement_type]}</WarehouseStatus></WarehouseCell>
+          <WarehouseCell kind="number" label="Tồn trước → sau">{qty(item.on_hand_before)} → {qty(item.on_hand_after)}</WarehouseCell>
+          <WarehouseCell label="Người thực hiện">{item.actor_name}</WarehouseCell>
+          <WarehouseCell label="Thời điểm">{dateTime(item.occurred_at)}</WarehouseCell>
+          <WarehouseCell label="Chứng từ">{formatSource(item)}</WarehouseCell>
+          <WarehouseCell kind="action"><button aria-label={`Xem biến động ${item.id}`} onClick={() => setSelected(item.id)}>Xem</button></WarehouseCell>
         </tr>)}
       </WarehouseTable> : <p className="wh-state">Không có biến động phù hợp.</p>}
-      <WarehousePagination pagination={history.data.pagination} onPage={setPage} />
-    </>}
+    </WarehouseResults>}
   </>;
 }
 
