@@ -3,6 +3,7 @@ import { successResponse } from '../../shared/response.js';
 import { orderService } from './order.service.js';
 import { validateCheckoutInput } from './order.validation.js';
 import { validatePaymentResult } from './order.validation.js';
+import { validateCancellationReason } from './order.validation.js';
 
 export class OrderController {
   async listOrders(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -16,6 +17,14 @@ export class OrderController {
     try {
       const orderCode = typeof req.params.orderCode === 'string' ? req.params.orderCode : '';
       const result = await orderService.orderDetail(req.auth!, orderCode);
+      res.status(200).json(successResponse(result));
+    } catch (error) { next(error); }
+  }
+
+  async cancelOrder(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const orderCode = typeof req.params.orderCode === 'string' ? req.params.orderCode : '';
+      const result = await orderService.cancelOrder(req.auth!, orderCode, validateCancellationReason(req.body));
       res.status(200).json(successResponse(result));
     } catch (error) { next(error); }
   }

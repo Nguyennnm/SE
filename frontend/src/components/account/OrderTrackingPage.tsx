@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { getMyOrders, getOrderDetail, type TrackedOrder, type TrackedOrderSummary } from '../../services/orderApi';
+import { useEffect, useState, type FormEvent } from 'react';
+import { cancelOrder, getMyOrders, getOrderDetail, type TrackedOrder, type TrackedOrderSummary } from '../../services/orderApi';
 import { AccountShell, Notice, dateTime, money } from './ui';
 import { getSessionUser } from '../../services/session';
 import './account.css';
@@ -26,6 +26,10 @@ export function OrderTrackingPage({ orderCode, historyMode = false }: { orderCod
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState('');
+  const [cancelNotice, setCancelNotice] = useState('');
+  const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
     if (!getSessionUser()) {
@@ -40,6 +44,38 @@ export function OrderTrackingPage({ orderCode, historyMode = false }: { orderCod
     load.catch(err => setError(err instanceof Error ? err.message : 'Không tải được dữ liệu đơn hàng.'))
       .finally(() => setLoading(false));
   }, [orderCode, retry]);
+
+  const submitCancellation = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!detail || !window.confirm(`Xác nhận hủy đơn hàng ${detail.orderCode}?`)) return;
+    setCancelling(true);
+    setCancelError('');
+    setCancelNotice('');
+    try {
+      const result = await cancelOrder(detail.orderCode, cancelReason);
+      setCancelNotice(result.refundReviewRequired
+        ? 'Đơn hàng đã được hủy. Khoản thanh toán cần được nhân viên đối soát/hoàn tiền; hệ thống chưa tự động hoàn tiền.'
+        : result.repeated
+          ? 'Đơn hàng đã được hủy trước đó.'
+          : 'Đơn hàng đã được hủy thành công.');
+      setDetail(current => current ? { ...current, status: 'cancelled' } : current);
+      setCancelReason('');
+      try {
+        setDetail(await getOrderDetail(detail.orderCode));
+      } catch {
+        setCancelError('Đơn đã được hủy nhưng chưa tải được thông tin mới nhất. Vui lòng thử tải lại.');
+      }
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : 'Không thể hủy đơn hàng.');
+      try {
+        setDetail(await getOrderDetail(detail.orderCode));
+      } catch {
+        setError(err instanceof Error ? err.message : 'Không thể hủy đơn hàng.');
+      }
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   return <AccountShell wide>
     <section className="acc-card acc-card-orders" aria-labelledby="orders-title">
@@ -63,6 +99,16 @@ export function OrderTrackingPage({ orderCode, historyMode = false }: { orderCod
           <dt>Địa chỉ giao hàng</dt><dd>{detail.shippingAddress}</dd>
           <dt>Thanh toán</dt><dd>{detail.paymentMethod === 'cod' ? 'COD' : 'Sandbox'} · {paymentLabel(detail.paymentStatus)}</dd>
         </dl>
+        {cancelNotice && <Notice kind="success">{cancelNotice}</Notice>}
+        {cancelError && <Notice kind="error">{cancelError}</Notice>}
+        {detail.status === 'pending' && <form className="order-cancel-form" onSubmit={submitCancellation}>
+          <label htmlFor="order-cancel-reason">Lý do hủy đơn</label>
+          <textarea id="order-cancel-reason" value={cancelReason} onChange={event => setCancelReason(event.target.value)} maxLength={500} required disabled={cancelling}/>
+          <small>{cancelReason.length}/500 ký tự · Đơn chỉ có thể tự hủy khi đang chờ xác nhận.</small>
+          <button className="order-cancel-button" type="submit" disabled={cancelling || !cancelReason.trim()}>
+            {cancelling ? 'Đang hủy...' : 'Hủy đơn hàng'}
+          </button>
+        </form>}
         <h2 className="order-section-title">Giao dịch thanh toán</h2>
         {detail.paymentTransactions.length ? <div className="order-items">
           {detail.paymentTransactions.map(transaction => <div className="order-item order-payment-item" key={transaction.transactionCode}>

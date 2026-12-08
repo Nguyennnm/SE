@@ -268,6 +268,87 @@ export class OrderService {
     };
   }
 
+  async cancelOrder(user: AuthUser, orderCode: string, reason: string): Promise<{
+    orderCode: string;
+    status: 'cancelled';
+    refundReviewRequired: boolean;
+    repeated: boolean;
+  }> {
+    requireDatabase();
+    return inTransaction(async client => {
+      const found = await client.query<{
+        id: number; status: string; payment_status: string;
+      }>(
+        `SELECT id, status, payment_status
+         FROM orders
+         WHERE order_code = $1 AND user_id = $2
+         FOR UPDATE`,
+        [orderCode, user.id]
+      );
+      const order = found.rows[0];
+      if (!order) {
+        throw new AppError('Không tìm thấy đơn hàng hoặc đơn hàng không thuộc tài khoản của bạn.', 404, 'ORDER_NOT_FOUND');
+      }
+
+      const refundReviewRequired = order.payment_status === 'paid';
+      if (order.status === 'cancelled') {
+        return { orderCode, status: 'cancelled', refundReviewRequired, repeated: true };
+      }
+      if (order.status !== 'pending') {
+        const statusText = order.status === 'confirmed' ? 'Đã xác nhận'
+          : order.status === 'completed' ? 'Hoàn tất' : order.status;
+        throw new AppError(
+          `Không thể tự hủy đơn hàng ở trạng thái "${statusText}". Vui lòng liên hệ nhân viên để được hỗ trợ.`,
+          409,
+          'ORDER_NOT_CANCELLABLE'
+        );
+      }
+
+      const orderItems = await client.query<{ variant_id: number; quantity: number }>(
+        'SELECT variant_id, quantity FROM order_items WHERE order_id = $1 ORDER BY variant_id FOR UPDATE',
+        [order.id]
+      );
+      for (const item of orderItems.rows) {
+        const released = await client.query(
+          `UPDATE inventory_items
+           SET quantity_reserved = quantity_reserved - $2
+           WHERE variant_id = $1 AND quantity_reserved >= $2
+           RETURNING id`,
+          [item.variant_id, item.quantity]
+        );
+        if (!released.rowCount) {
+          throw new AppError('Không thể giải phóng lượng hàng giữ chỗ; đơn hàng chưa bị hủy.', 409, 'ORDER_RESERVATION_MISMATCH');
+        }
+      }
+
+      const cancelled = await client.query(
+        `UPDATE orders
+         SET status = 'cancelled'
+         WHERE id = $1 AND status = 'pending'
+         RETURNING id`,
+        [order.id]
+      );
+      if (!cancelled.rowCount) {
+        throw new AppError('Trạng thái đơn hàng vừa thay đổi. Vui lòng tải lại và kiểm tra đơn hàng.', 409, 'ORDER_STATUS_CHANGED');
+      }
+
+      await client.query(
+        `INSERT INTO order_status_history (order_id, status, note, changed_by)
+         VALUES ($1, 'cancelled', $2, $3)`,
+        [order.id, `Khách hàng hủy đơn. Lý do: ${reason}`, user.id]
+      );
+      if (refundReviewRequired) {
+        await client.query(
+          `INSERT INTO payment_audit (order_id, event, detail)
+           VALUES ($1, 'refund.review_required', $2::jsonb)`,
+          [order.id, JSON.stringify({ reason, requestedBy: user.id, paymentStatus: order.payment_status })]
+        );
+      }
+
+      return { orderCode, status: 'cancelled', refundReviewRequired, repeated: false };
+    });
+  }
+
   async checkout(user: AuthUser, input: CheckoutInput): Promise<{ order: CheckoutOrder; repeated: boolean }> {
     requireDatabase();
     return inTransaction(async client => {

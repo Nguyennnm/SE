@@ -21,6 +21,17 @@ export interface PaymentResultInput {
   result: PaymentResult;
 }
 
+export function validateCancellationReason(body: any): string {
+  const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+  if (!reason) {
+    throw new AppError('Vui lòng nhập lý do hủy đơn hàng.', 400, 'CANCELLATION_REASON_REQUIRED');
+  }
+  if (reason.length > 500) {
+    throw new AppError('Lý do hủy đơn không được vượt quá 500 ký tự.', 400, 'CANCELLATION_REASON_TOO_LONG');
+  }
+  return reason;
+}
+
 export function validatePaymentResult(body: any): PaymentResultInput {
   const transactionCode = typeof body?.transactionCode === 'string' ? body.transactionCode.trim() : '';
   const orderCode = typeof body?.orderCode === 'string' ? body.orderCode.trim() : '';
