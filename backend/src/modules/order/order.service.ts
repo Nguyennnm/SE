@@ -5,6 +5,7 @@ import { AppError } from '../../middleware/errorHandler.js';
 import type { AuthUser } from '../../middleware/authMiddleware.js';
 import type { CheckoutInput } from './order.validation.js';
 import type { PaymentResult, PaymentResultInput } from './order.validation.js';
+import { promotionService } from '../promotions/promotion.service.js';
 
 export interface CheckoutOrder {
   id: number;
@@ -429,15 +430,12 @@ export class OrderService {
       if (couponCode !== input.couponCode) {
         throw new AppError('Mã giảm giá đã thay đổi. Vui lòng kiểm tra lại tóm tắt đơn hàng.', 409, 'ORDER_COUPON_CHANGED');
       }
-      if (couponCode && couponCode !== 'TECH500K') {
-        throw new AppError('Mã giảm giá không hợp lệ.', 400, 'INVALID_COUPON');
-      }
 
       const subtotal = cart.reduce((sum, row) => sum + Number(row.unit_price) * Number(row.quantity), 0);
-      const discount = couponCode === 'TECH500K' && subtotal >= 5_000_000 ? 500_000 : 0;
-      if (couponCode === 'TECH500K' && subtotal < 5_000_000) {
-        throw new AppError('Mã giảm giá đã hết hiệu lực.', 409, 'COUPON_MINIMUM_NOT_MET');
-      }
+      const promotion = couponCode
+        ? await promotionService.validate(client, couponCode, subtotal, user.id, true)
+        : null;
+      const discount = promotion?.discount ?? 0;
       const total = Math.max(0, subtotal - discount);
       const requestHash = canonicalHash(input, cartItems);
 
@@ -457,6 +455,22 @@ export class OrderService {
         ]
       );
       const orderId = Number(order.rows[0].id);
+      if (promotion) {
+        const usage = await client.query(
+          `UPDATE promotions SET usage_count = usage_count + 1, updated_at = NOW()
+           WHERE id = $1 AND (usage_limit IS NULL OR usage_count < usage_limit)
+           RETURNING id`,
+          [promotion.id]
+        );
+        if (!usage.rowCount) {
+          throw new AppError('Mã giảm giá vừa hết lượt sử dụng. Vui lòng chọn mã khác.', 409, 'PROMOTION_USAGE_LIMIT_REACHED');
+        }
+        await client.query(
+          `INSERT INTO promotion_redemptions (promotion_id, user_id, order_id, discount_vnd)
+           VALUES ($1, $2, $3, $4)`,
+          [promotion.id, user.id, orderId, promotion.discount]
+        );
+      }
       await client.query(
         `INSERT INTO order_status_history (order_id, status, note)
          VALUES ($1, 'pending', 'Đơn hàng đã được tạo')`,

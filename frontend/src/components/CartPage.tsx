@@ -44,7 +44,7 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
   onOpenProduct: (productId: string, sku: string) => void;
 }) {
   const [cart, setCart] = useState<Cart>({
-    items: [], itemCount: 0, subtotal: 0, couponCode: null, discount: 0, total: 0,
+    items: [], itemCount: 0, subtotal: 0, couponCode: null, couponError: null, discount: 0, total: 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -78,6 +78,7 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
         if (controller.signal.aborted) return;
         setCart(next);
         setCouponDraft(next.couponCode ?? '');
+        setCouponError(next.couponError ?? '');
         setQuantityDrafts({});
         onCountChange(next.itemCount);
       })
@@ -93,6 +94,7 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
   const applyCart = (next: Cart) => {
     setCart(next);
     setCouponDraft(next.couponCode ?? '');
+    setCouponError(next.couponError ?? '');
     setQuantityDrafts({});
     setError('');
     setCouponError('');
@@ -335,7 +337,9 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
                 <button className="cart-coupon-apply" onClick={applyCoupon} disabled={busy || !couponDraft.trim()}>Áp dụng</button>
               </div>
               {couponError && <p className="cart-coupon-error" role="alert">{couponError}</p>}
+              {cart.couponError && !couponError && <p className="cart-coupon-error" role="alert">{cart.couponError}</p>}
               {cart.couponCode && cart.discount > 0 && <p className="cart-coupon-success">✓ Đã áp dụng mã {cart.couponCode} – giảm {money(cart.discount)}</p>}
+              <a className="cart-promotion-link" href="#/khuyen-mai">Xem các chương trình khuyến mãi đang áp dụng</a>
             </div>
             {cart.discount > 0 && <div className="cart-summary-row cart-promotion"><span>Khuyến mãi</span><b>−{money(cart.discount)}</b></div>}
             <div className="cart-summary-total"><b>Tổng tiền</b><strong>{money(cart.total)}</strong></div>
