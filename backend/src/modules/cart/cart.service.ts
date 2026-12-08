@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { pool, isDatabaseConnected } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
+import { promotionService } from '../promotions/promotion.service.js';
 
 export interface CartItem {
   id: number;
@@ -27,6 +28,7 @@ export interface Cart {
   itemCount: number;
   subtotal: number;
   couponCode: string | null;
+  couponError: string | null;
   discount: number;
   total: number;
 }
@@ -72,7 +74,7 @@ function requireDatabase(): void {
 /** Chủ giỏ: khách vãng lai (guest token trong header X-Cart-Token) hoặc tài khoản đã đăng nhập. */
 export type CartOwner = { userId: number } | { guestToken: string };
 
-const emptyCart = (): Cart => ({ items: [], itemCount: 0, subtotal: 0, couponCode: null, discount: 0, total: 0 });
+const emptyCart = (): Cart => ({ items: [], itemCount: 0, subtotal: 0, couponCode: null, couponError: null, discount: 0, total: 0 });
 
 async function getOrCreateCartId(client: PoolClient, owner: CartOwner): Promise<number> {
   const result = 'userId' in owner
@@ -103,7 +105,7 @@ async function findCartId(client: PoolClient, owner: CartOwner, lock = true): Pr
   return result.rows[0]?.id;
 }
 
-function toCart(rows: CartItemRow[], couponCode: string | null): Cart {
+function toCart(rows: CartItemRow[], couponCode: string | null, discount = 0, couponError: string | null = null): Cart {
   const items = rows.map((row): CartItem => {
     const unitPrice = row.product_active && row.variant_active && row.unit_price != null && row.unit_price > 0
       ? Number(row.unit_price) : null;
@@ -130,12 +132,12 @@ function toCart(rows: CartItemRow[], couponCode: string | null): Cart {
     };
   });
   const subtotal = items.reduce((sum, item) => sum + (item.unitPrice ?? 0) * item.quantity, 0);
-  const discount = couponCode === 'TECH500K' && subtotal >= 5_000_000 ? 500_000 : 0;
   return {
     items,
     itemCount: items.reduce((count, item) => count + item.quantity, 0),
     subtotal,
     couponCode,
+    couponError,
     discount,
     total: Math.max(0, subtotal - discount),
   };
@@ -161,24 +163,44 @@ const CART_ITEMS_SQL = `
   WHERE ci.cart_id = $1
   ORDER BY ci.created_at, ci.id`;
 
-async function readCart(client: PoolClient, cartId: number): Promise<Cart> {
+async function readCart(client: PoolClient, cartId: number, owner: CartOwner): Promise<Cart> {
   const [cart, result] = await Promise.all([
     client.query<{ coupon_code: string | null }>('SELECT coupon_code FROM shopping_carts WHERE id = $1', [cartId]),
     client.query<CartItemRow>(CART_ITEMS_SQL, [cartId]),
   ]);
-  return toCart(result.rows, cart.rows[0]?.coupon_code ?? null);
+  const couponCode = cart.rows[0]?.coupon_code ?? null;
+  if (!couponCode) return toCart(result.rows, null);
+  const itemPrices = result.rows.reduce((sum, row) => {
+    const price = row.product_active && row.variant_active && row.unit_price != null && row.unit_price > 0
+      ? Number(row.unit_price) : 0;
+    return sum + price * Number(row.quantity);
+  }, 0);
+  try {
+    const userId = 'userId' in owner ? owner.userId : undefined;
+    const promotion = await promotionService.validate(client, couponCode, itemPrices, userId);
+    return toCart(result.rows, couponCode, promotion.discount);
+  } catch (error) {
+    if (error instanceof AppError && (error.code === 'INVALID_COUPON' || error.code.startsWith('PROMOTION_'))) {
+      return toCart(result.rows, couponCode, 0, error.message);
+    }
+    throw error;
+  }
 }
 
 async function clearIneligibleCoupon(client: PoolClient, cartId: number): Promise<void> {
   await client.query(
     `UPDATE shopping_carts c SET coupon_code = NULL
      WHERE c.id = $1 AND c.coupon_code IS NOT NULL
-       AND (SELECT COALESCE(SUM(v.selling_price_vnd * ci.quantity), 0)
-            FROM cart_items ci
-            JOIN product_variants v ON v.id = ci.variant_id
-            JOIN products p ON p.id = v.product_id
-            WHERE ci.cart_id = c.id AND p.is_active AND v.is_active
-              AND v.selling_price_vnd IS NOT NULL) < 5000000`,
+       AND NOT EXISTS (
+         SELECT 1 FROM promotions promo
+         WHERE promo.code = c.coupon_code
+           AND (SELECT COALESCE(SUM(v.selling_price_vnd * ci.quantity), 0)
+                FROM cart_items ci
+                JOIN product_variants v ON v.id = ci.variant_id
+                JOIN products p ON p.id = v.product_id
+                WHERE ci.cart_id = c.id AND p.is_active AND v.is_active
+                  AND v.selling_price_vnd IS NOT NULL) >= promo.minimum_subtotal_vnd
+       )`,
     [cartId]
   );
 }
@@ -240,7 +262,7 @@ export class CartService {
     const client = await pool.connect();
     try {
       const cartId = await findCartId(client, owner, false);
-      return cartId ? await readCart(client, cartId) : emptyCart();
+      return cartId ? await readCart(client, cartId, owner) : emptyCart();
     } finally {
       client.release();
     }
@@ -270,7 +292,7 @@ export class CartService {
       );
       await clearIneligibleCoupon(client, cartId);
       await client.query('UPDATE shopping_carts SET updated_at = NOW() WHERE id = $1', [cartId]);
-      return readCart(client, cartId);
+      return readCart(client, cartId, owner);
     });
   }
 
@@ -291,7 +313,7 @@ export class CartService {
       if (!result.rowCount) throw new AppError('Không tìm thấy sản phẩm trong giỏ.', 404, 'CART_ITEM_NOT_FOUND');
       await clearIneligibleCoupon(client, cartId);
       await client.query('UPDATE shopping_carts SET updated_at = NOW() WHERE id = $1', [cartId]);
-      return readCart(client, cartId);
+      return readCart(client, cartId, owner);
     });
   }
 
@@ -307,7 +329,7 @@ export class CartService {
       );
       await clearIneligibleCoupon(client, cartId);
       await client.query('UPDATE shopping_carts SET updated_at = NOW() WHERE id = $1', [cartId]);
-      return readCart(client, cartId);
+      return readCart(client, cartId, owner);
     });
   }
 
@@ -325,21 +347,18 @@ export class CartService {
 
   async applyCoupon(owner: CartOwner, code: string): Promise<Cart> {
     requireDatabase();
-    if (code !== 'TECH500K') {
-      throw new AppError('Mã giảm giá không hợp lệ.', 400, 'INVALID_COUPON');
-    }
     return inTransaction(async client => {
       const cartId = await findCartId(client, owner);
       if (!cartId) throw new AppError('Giỏ hàng đang trống.', 409, 'COUPON_CART_EMPTY');
-      const cart = await readCart(client, cartId);
-      if (cart.subtotal < 5_000_000) {
-        throw new AppError('Đơn hàng cần từ 5.000.000₫ để áp dụng mã này.', 409, 'COUPON_MINIMUM_NOT_MET');
-      }
+      const cart = await readCart(client, cartId, owner);
+      if (!cart.items.length) throw new AppError('Giỏ hàng đang trống.', 409, 'COUPON_CART_EMPTY');
+      const userId = 'userId' in owner ? owner.userId : undefined;
+      await promotionService.validate(client, code, cart.subtotal, userId);
       await client.query(
         'UPDATE shopping_carts SET coupon_code = $2, updated_at = NOW() WHERE id = $1',
         [cartId, code]
       );
-      return readCart(client, cartId);
+      return readCart(client, cartId, owner);
     });
   }
 
@@ -352,7 +371,7 @@ export class CartService {
         'UPDATE shopping_carts SET coupon_code = NULL, updated_at = NOW() WHERE id = $1',
         [cartId]
       );
-      return readCart(client, cartId);
+      return readCart(client, cartId, owner);
     });
   }
 
