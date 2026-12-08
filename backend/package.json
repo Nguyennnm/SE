@@ -15,6 +15,8 @@
     "audit:filters": "tsx scripts/audit-filter-coverage.ts",
     "test:variants": "tsx tests/variants.test.ts",
     "test:accounts": "tsx tests/accounts-integration.test.ts",
+    "test:order-validation": "tsx tests/order-validation.test.ts",
+    "test:promotion-discount": "tsx tests/promotion-discount.test.ts",
     "db:backup": "node scripts/database-backup.mjs backup",
     "db:verify-backup": "node scripts/database-backup.mjs verify",
     "db:apply": "tsx scripts/apply-sql.ts"

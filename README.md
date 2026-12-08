@@ -47,11 +47,21 @@ Phạm vi là schema ứng dụng `public`, không bao gồm Supabase Auth/Stora
 | UC19 — Giỏ hàng khách, tăng/giảm/xóa SKU, mã `TECH500K` | Đã tích hợp |
 | Sắp xếp **Bán chạy (30 ngày)** | Đã tích hợp Frontend → API → view PostgreSQL |
 | `orders`, `order_items`, `product_sales_30d` | Có migration `009_orders_best_selling.sql` |
-| Checkout/thanh toán/ghi nhận đơn từ giao diện | **Chưa triển khai**; giỏ hàng không phải đơn đã bán |
+| UC20 — Checkout đặt hàng trực tuyến | Đã tích hợp: form nhận hàng, COD/sandbox, tạo đơn atomic, giữ tồn kho và idempotency |
+| UC21 — Thanh toán Sandbox | Đã tích hợp: tạo giao dịch, ghi nhận kết quả, đối soát mã đơn/số tiền/mã giao dịch và idempotency |
+| UC22 — Theo dõi đơn hàng | Đã tích hợp: danh sách đơn theo tài khoản, chi tiết, thông tin giao nhận và lịch sử trạng thái |
+| UC23 — Lịch sử mua hàng | Đã tích hợp: danh sách và chi tiết đơn, trạng thái thanh toán, lịch sử giao dịch Sandbox |
+| UC24 — Hủy đơn khi đủ điều kiện | Đã tích hợp: khách hủy đơn Chờ xác nhận, ghi lý do và giải phóng giữ chỗ trong transaction |
+| UC25 — Khuyến mãi và mã giảm giá | Đã tích hợp: xem mã đang hiệu lực, điều kiện/hạn mức, áp dụng và xác minh lại khi checkout |
 
 Người phát triển/kiểm thử cần dùng cùng phiên bản mã nguồn mà nhóm đã thống nhất.
 Database chung đã có view bán chạy; với DB local riêng, kiểm tra migration trước
 khi chạy. `git pull` không tự thay đổi schema hoặc dữ liệu PostgreSQL.
+UC25 cần áp dụng migration khuyến mãi sau các migration tạo bảng đơn hàng và tài khoản:
+
+```bash
+npm --prefix backend run db:apply -- ../database/migrations/020_uc25_promotions.sql
+```
 
 Tài liệu chi tiết: [Frontend](frontend/README.md) · [Database](docs/database/README_PA4.md) · [Kịch bản Search/Detail](docs/integration/search-demo.md).
 
