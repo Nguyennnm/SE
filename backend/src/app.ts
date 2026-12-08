@@ -8,6 +8,7 @@ import customerRoutes from './modules/customer/customer.routes.js';
 import reportingRoutes from './modules/reporting/reporting.routes.js';
 import orderRoutes from './modules/order/order.routes.js';
 import promotionRoutes from './modules/promotions/promotion.routes.js';
+import inventoryRoutes from './modules/inventory/inventory.routes.js';
 import { productController } from './modules/catalog/product.controller.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { isDatabaseConnected, checkDatabaseConnection } from './config/database.js';
@@ -38,6 +39,7 @@ app.use('/api/products', productRoutes);
 app.use('/api/cart', cartRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/promotions', promotionRoutes);
+app.use('/api/inventory', inventoryRoutes);
 
 // PA5 — Tài khoản & phân quyền (UC01–UC08), khách hàng (UC44–UC45), báo cáo (UC48–UC52)
 app.use('/api/auth', authRoutes);

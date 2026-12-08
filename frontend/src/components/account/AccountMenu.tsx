@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fetchMe, logout } from '../../services/authApi';
 import { useSessionUser } from './ui';
 
-const ADMIN_PERMISSIONS = ['reports:view', 'customers:read', 'users:manage', 'roles:manage'];
+const ADMIN_PERMISSIONS = ['reports:view', 'customers:read', 'inventory:read', 'users:manage', 'roles:manage'];
 
 /** Nút tài khoản trên thanh đầu trang: Đăng nhập / tên người dùng + menu (Hồ sơ, Quản trị, Đăng xuất). */
 export function AccountMenu({ onLoggedOut }: { onLoggedOut?: () => void }) {

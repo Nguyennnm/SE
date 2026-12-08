@@ -312,7 +312,7 @@ export class OrderService {
       for (const item of orderItems.rows) {
         const released = await client.query(
           `UPDATE inventory_items
-           SET quantity_reserved = quantity_reserved - $2
+           SET quantity_reserved = quantity_reserved - $2, updated_at = NOW()
            WHERE variant_id = $1 AND quantity_reserved >= $2
            RETURNING id`,
           [item.variant_id, item.quantity]
@@ -320,6 +320,12 @@ export class OrderService {
         if (!released.rowCount) {
           throw new AppError('Không thể giải phóng lượng hàng giữ chỗ; đơn hàng chưa bị hủy.', 409, 'ORDER_RESERVATION_MISMATCH');
         }
+        await client.query(
+          `INSERT INTO inventory_movements
+             (variant_id, movement_type, quantity_reserved_delta, reason, reference_code, changed_by)
+           VALUES ($1, 'release', $2, $3, $4, $5)`,
+          [item.variant_id, -item.quantity, `Khách hàng hủy đơn. Lý do: ${reason}`, orderCode, user.id]
+        );
       }
 
       const cancelled = await client.query(
@@ -485,9 +491,15 @@ export class OrderService {
         );
         await client.query(
           `UPDATE inventory_items
-           SET quantity_reserved = quantity_reserved + $2
+           SET quantity_reserved = quantity_reserved + $2, updated_at = NOW()
            WHERE variant_id = $1`,
           [row.variant_id, row.quantity]
+        );
+        await client.query(
+          `INSERT INTO inventory_movements
+             (variant_id, movement_type, quantity_reserved_delta, reason, reference_code, changed_by)
+           VALUES ($1, 'reservation', $2, $3, $4, $5)`,
+          [row.variant_id, row.quantity, 'Giữ chỗ hàng cho đơn trực tuyến', orderCode, user.id]
         );
       }
 

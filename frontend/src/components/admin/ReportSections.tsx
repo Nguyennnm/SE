@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import {
-  getInventoryReport, getOrderStatusReport, getProductReport, getSalesReport, statusLabel,
+  getInventoryMovementHistory, getInventoryReport, getOrderStatusReport, getProductReport, getSalesReport, statusLabel,
 } from '../../services/reportApi';
-import { dateOnly, dateTime, downloadCsv, money, number } from '../account/ui';
+import { dateOnly, dateTime, downloadCsv, money, number, useSessionUser } from '../account/ui';
 import { Empty, LoadState, PeriodPicker, Stat, lastDays, useLoad } from './shared';
+import { hasPermission } from '../../services/session';
 
 // UC49 — Báo cáo bán hàng và doanh thu
 export function SalesReportSection() {
@@ -76,6 +77,9 @@ export function ProductReportSection() {
 
 // UC51 — Báo cáo tồn kho
 export function InventoryReportSection() {
+  const user = useSessionUser();
+  const canViewHistory = hasPermission(user, 'inventory:history');
+  const [historySku, setHistorySku] = useState('');
   const [level, setLevel] = useState('all');
   const [threshold, setThreshold] = useState(5);
   const [q, setQ] = useState('');
@@ -100,18 +104,56 @@ export function InventoryReportSection() {
       </div>
       <section className="adm-panel">
         <div className="adm-panel-head"><h2>Chi tiết tồn kho</h2>
+          <button className="adm-btn" id="inventory-refresh" onClick={reload}>Làm mới</button>
           <button className="adm-btn" id="inventory-export" disabled={!data.rows.length} onClick={() => downloadCsv('bao-cao-ton-kho.csv',
-            ['SKU', 'Sản phẩm', 'Danh mục', 'Thương hiệu', 'Tồn thực tế', 'Giữ chỗ', 'Khả dụng', 'Ngưỡng', 'Giá bán', 'Giá trị tồn', 'Mức'],
-            data.rows.map(r => [r.sku, r.variantName || r.productName, r.category, r.brand, r.onHand, r.reserved, r.available, r.threshold, r.unitPrice, r.stockValue, r.level]))}>Tải CSV</button></div>
-        {data.rows.length ? <div className="adm-scroll"><table className="adm-table" id="inventory-table"><thead><tr><th>SKU</th><th>Sản phẩm</th><th>Danh mục</th><th className="num">Tồn</th><th className="num">Giữ chỗ</th><th className="num">Khả dụng</th><th className="num">Ngưỡng</th><th className="num">Giá trị tồn</th><th>Mức</th></tr></thead>
-          <tbody>{data.rows.slice(0, 300).map(r => <tr key={r.sku} className={`lv-${r.level}`}><td>{r.sku}</td><td>{r.variantName || r.productName}</td><td>{r.category}</td><td className="num">{r.onHand}</td><td className="num">{r.reserved}</td><td className="num">{r.available}</td><td className="num">{r.threshold}</td><td className="num">{money(r.stockValue)}</td>
-            <td>{r.level === 'out' ? <span className="adm-tag adm-tag-bad">Hết hàng</span> : r.level === 'low' ? <span className="adm-tag adm-tag-warn">Sắp hết</span> : <span className="adm-tag">Đủ</span>}{!r.tracked && <span className="adm-tag">Chưa khởi tạo</span>}</td></tr>)}</tbody></table></div>
+            ['SKU', 'Sản phẩm', 'Danh mục', 'Thương hiệu', 'Tồn thực tế', 'Giữ chỗ', 'Khả dụng', 'Ngưỡng', 'Cập nhật lúc', 'Giá bán', 'Giá trị tồn', 'Mức'],
+            data.rows.map(r => [r.sku, r.variantName || r.productName, r.category, r.brand, r.onHand, r.reserved, r.available, r.threshold, dateTime(r.lastUpdatedAt), r.unitPrice, r.stockValue, r.level]))}>Tải CSV</button></div>
+        {data.rows.length ? <div className="adm-scroll"><table className="adm-table" id="inventory-table"><thead><tr><th>SKU</th><th>Sản phẩm</th><th>Danh mục</th><th className="num">Tồn</th><th className="num">Giữ chỗ</th><th className="num">Khả dụng</th><th className="num">Ngưỡng</th><th>Cập nhật lúc</th><th className="num">Giá trị tồn</th><th>Mức</th>{canViewHistory && <th>Lịch sử</th>}</tr></thead>
+          <tbody>{data.rows.slice(0, 300).map(r => <tr key={r.sku} className={`lv-${r.level}`}><td>{r.sku}</td><td>{r.variantName || r.productName}</td><td>{r.category}</td><td className="num">{r.onHand}</td><td className="num">{r.reserved}</td><td className="num">{r.available}</td><td className="num">{r.threshold}</td>
+            <td>{dateTime(r.lastUpdatedAt)}</td><td className="num">{money(r.stockValue)}</td>
+            <td>{r.level === 'out' ? <span className="adm-tag adm-tag-bad">Hết hàng</span> : r.level === 'low' ? <span className="adm-tag adm-tag-warn">Sắp hết</span> : <span className="adm-tag">Đủ</span>}{!r.tracked && <span className="adm-tag">Chưa khởi tạo</span>}</td>
+            {canViewHistory && <td><button className="adm-btn" onClick={() => setHistorySku(r.sku)}>Biến động</button></td>}</tr>)}</tbody></table></div>
           : <Empty>Không có SKU phù hợp bộ lọc.</Empty>}
         {data.rows.length > 300 && <p className="adm-note">Đang hiển thị 300/{data.rows.length} dòng — tải CSV để xem đầy đủ.</p>}
       </section>
       <p className="adm-note">{data.note} Thời điểm chụp dữ liệu: {dateTime(data.snapshotAt)}.</p>
+      {historySku && <InventoryMovementDialog sku={historySku} onClose={() => setHistorySku('')}/>}
     </>}
   </>;
+}
+
+function InventoryMovementDialog({ sku, onClose }: { sku: string; onClose: () => void }) {
+  const [page, setPage] = useState(1);
+  const { data, error, loading, reload } = useLoad(() => getInventoryMovementHistory(sku, page), [sku, page]);
+  return <section className="adm-panel" role="region" aria-labelledby="inventory-history-title">
+    <div className="adm-panel-head"><h2 id="inventory-history-title">Biến động tồn kho — {sku}</h2>
+      <button className="adm-btn" onClick={onClose}>Đóng</button></div>
+    <LoadState loading={loading} error={error} reload={reload}/>
+    {data && !loading && <>
+      <p className="adm-note">{data.productName}: tồn {data.onHand}, giữ chỗ {data.reserved}, khả dụng {data.available}. Cập nhật lúc {dateTime(data.lastUpdatedAt)}.</p>
+      {data.movements.length ? <div className="adm-scroll"><table className="adm-table"><thead><tr><th>Thời gian</th><th>Loại</th><th className="num">Thay đổi tồn</th><th className="num">Thay đổi giữ chỗ</th><th>Lý do</th><th>Mã tham chiếu</th><th>Người thực hiện</th></tr></thead>
+        <tbody>{data.movements.map((movement, index) => <tr key={`${movement.createdAt}-${index}`}><td>{dateTime(movement.createdAt)}</td><td>{movementTypeLabel(movement.type)}</td><td className="num">{movement.onHandDelta > 0 ? '+' : ''}{movement.onHandDelta}</td><td className="num">{movement.reservedDelta > 0 ? '+' : ''}{movement.reservedDelta}</td><td>{movement.reason}</td><td>{movement.referenceCode ?? '—'}</td><td>{movement.changedBy ?? '—'}</td></tr>)}</tbody></table></div>
+        : <Empty>Chưa có lịch sử biến động cho SKU này.</Empty>}
+      {data.pagination.totalPages > 1 && <div className="adm-panel-head">
+        <button className="adm-btn" disabled={page <= 1 || loading} onClick={() => setPage(current => current - 1)}>Trang trước</button>
+        <span>Trang {data.pagination.page}/{data.pagination.totalPages} · {data.pagination.total} biến động</span>
+        <button className="adm-btn" disabled={page >= data.pagination.totalPages || loading} onClick={() => setPage(current => current + 1)}>Trang sau</button>
+      </div>}
+    </>}
+  </section>;
+}
+
+function movementTypeLabel(type: string): string {
+  const labels: Record<string, string> = {
+    opening: 'Tồn đầu kỳ',
+    receipt: 'Nhập kho',
+    sale: 'Xuất bán',
+    reservation: 'Giữ chỗ',
+    release: 'Giải phóng giữ chỗ',
+    adjustment: 'Điều chỉnh',
+    count: 'Kiểm kê',
+  };
+  return labels[type] ?? type;
 }
 
 // UC52 — Báo cáo trạng thái đơn hàng
