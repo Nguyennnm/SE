@@ -10,8 +10,13 @@ import { productController } from './modules/catalog/product.controller.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { isDatabaseConnected, checkDatabaseConnection } from './config/database.js';
 import { env } from './config/env.js';
+import { mountCatalogAdmin } from './modules/catalog/mountCatalogAdmin.js';
+import { mountInventoryAdmin } from './modules/inventory/mountInventoryAdmin.js';
 
 const app: Application = express();
+
+mountCatalogAdmin(app);
+mountInventoryAdmin(app);
 
 // Middlewares
 app.use(cors());
