@@ -4,6 +4,7 @@ import { useSessionUser } from './ui';
 
 const ADMIN_PERMISSIONS = [
   'reports:view', 'customers:read', 'inventory:read', 'inventory:alerts:read', 'inventory:alerts:manage',
+  'inventory:adjust:request', 'inventory:adjust:approve', 'inventory:adjust:apply',
   'users:manage', 'roles:manage',
 ];
 
