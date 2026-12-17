@@ -3,6 +3,10 @@ import { AppError } from '../../middleware/errorHandler.js';
 import { successResponse } from '../../shared/response.js';
 import { inventoryService } from './inventory.service.js';
 import { validateInventoryMovementFilters, validateInventoryMovementId } from './inventory.validation.js';
+import { inventoryAlertsService } from './inventory-alerts.service.js';
+import {
+  validateAlertSku, validateInventoryAlertFilters, validateInventoryAlertId, validateMinimumAvailable,
+} from './inventory-alerts.validation.js';
 
 function validateSku(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 180) {
@@ -25,6 +29,47 @@ function validatePagination(query: Request['query']) {
 }
 
 export class InventoryController {
+  async listAlerts(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json(successResponse(await inventoryAlertsService.listAlerts(validateInventoryAlertFilters(req.query))));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async listAlertSettings(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json(successResponse(await inventoryAlertsService.listSettings(validateInventoryAlertFilters(req.query))));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async saveAlertSetting(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const user = req.auth;
+      if (!user) throw new AppError('Vui lòng đăng nhập để tiếp tục.', 401, 'AUTH_REQUIRED');
+      const result = await inventoryAlertsService.saveSetting(
+        validateAlertSku(req.params.sku), validateMinimumAvailable(req.body?.minimumAvailable), user.id
+      );
+      res.json(successResponse(result));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async processAlert(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const user = req.auth;
+      if (!user) throw new AppError('Vui lòng đăng nhập để tiếp tục.', 401, 'AUTH_REQUIRED');
+      res.json(successResponse(await inventoryAlertsService.processAlert(
+        validateInventoryAlertId(req.params.id), user.id
+      )));
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async searchMovements(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       res.json(successResponse(await inventoryService.searchMovements(validateInventoryMovementFilters(req.query))));
