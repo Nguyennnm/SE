@@ -5,6 +5,21 @@ import { validateCheckoutInput } from './order.validation.js';
 import { validatePaymentResult } from './order.validation.js';
 
 export class OrderController {
+  async listOrders(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await orderService.listOrders(req.auth!);
+      res.status(200).json(successResponse(result));
+    } catch (error) { next(error); }
+  }
+
+  async orderDetail(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const orderCode = typeof req.params.orderCode === 'string' ? req.params.orderCode : '';
+      const result = await orderService.orderDetail(req.auth!, orderCode);
+      res.status(200).json(successResponse(result));
+    } catch (error) { next(error); }
+  }
+
   async checkout(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const result = await orderService.checkout(req.auth!, validateCheckoutInput(req.body));
