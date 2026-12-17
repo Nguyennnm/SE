@@ -1,5 +1,6 @@
 import { isDatabaseConnected, pool } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
+import type { InventoryMovementSearchFilters } from './inventory.validation.js';
 
 export interface InventoryMovementFilters {
   page: number;
@@ -13,6 +14,128 @@ function requireDatabase(): void {
 }
 
 export class InventoryService {
+  async searchMovements(filters: InventoryMovementSearchFilters) {
+    requireDatabase();
+    const where: string[] = [];
+    const params: unknown[] = [];
+    const bind = (value: unknown) => {
+      params.push(value);
+      return `$${params.length}`;
+    };
+    if (filters.from) {
+      const start = bind(filters.from);
+      where.push(`m.created_at >= (${start}::date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'`);
+    }
+    if (filters.to) {
+      const end = bind(filters.to);
+      where.push(`m.created_at < ((${end}::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')`);
+    }
+    if (filters.q) {
+      const search = bind(`%${filters.q.toLowerCase()}%`);
+      where.push(`(lower(v.sku) LIKE ${search} OR lower(v.variant_name) LIKE ${search} OR lower(p.model_name) LIKE ${search})`);
+    }
+    if (filters.type) where.push(`m.movement_type = ${bind(filters.type)}`);
+    const condition = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const countResult = await pool.query<{ total: number }>(
+      `SELECT COUNT(*)::int AS total
+       FROM inventory_movements m
+       JOIN product_variants v ON v.id = m.variant_id
+       JOIN products p ON p.id = v.product_id
+       ${condition}`,
+      params
+    );
+    const offset = (filters.page - 1) * filters.pageSize;
+    const limit = bind(filters.pageSize);
+    const offsetParam = bind(offset);
+    const result = await pool.query<{
+      id: string; sku: string; product_name: string; movement_type: string;
+      quantity_on_hand_before: number | null; quantity_on_hand_after: number | null;
+      quantity_reserved_before: number | null; quantity_reserved_after: number | null;
+      quantity_on_hand_delta: number; quantity_reserved_delta: number;
+      reason: string; reference_code: string | null; changed_by_name: string | null; created_at: Date;
+    }>(
+      `SELECT m.id::text AS id, v.sku, COALESCE(v.variant_name, p.model_name) AS product_name,
+              m.movement_type, m.quantity_on_hand_before, m.quantity_on_hand_after,
+              m.quantity_reserved_before, m.quantity_reserved_after,
+              m.quantity_on_hand_delta, m.quantity_reserved_delta,
+              m.reason, m.reference_code, u.full_name AS changed_by_name, m.created_at
+       FROM inventory_movements m
+       JOIN product_variants v ON v.id = m.variant_id
+       JOIN products p ON p.id = v.product_id
+       LEFT JOIN users u ON u.id = m.changed_by
+       ${condition}
+       ORDER BY m.created_at DESC, m.id DESC
+       LIMIT ${limit} OFFSET ${offsetParam}`,
+      params
+    );
+    const total = Number(countResult.rows[0].total);
+    return {
+      movements: result.rows.map(row => ({
+        id: row.id,
+        sku: row.sku,
+        productName: row.product_name,
+        type: row.movement_type,
+        onHandBefore: row.quantity_on_hand_before == null ? null : Number(row.quantity_on_hand_before),
+        onHandAfter: row.quantity_on_hand_after == null ? null : Number(row.quantity_on_hand_after),
+        reservedBefore: row.quantity_reserved_before == null ? null : Number(row.quantity_reserved_before),
+        reservedAfter: row.quantity_reserved_after == null ? null : Number(row.quantity_reserved_after),
+        onHandDelta: Number(row.quantity_on_hand_delta),
+        reservedDelta: Number(row.quantity_reserved_delta),
+        reason: row.reason,
+        referenceCode: row.reference_code,
+        changedBy: row.changed_by_name,
+        createdAt: new Date(row.created_at).toISOString(),
+      })),
+      pagination: {
+        page: filters.page,
+        pageSize: filters.pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / filters.pageSize)),
+      },
+    };
+  }
+
+  async movementDetail(id: string) {
+    requireDatabase();
+    const result = await pool.query<{
+      id: string; sku: string; product_name: string; movement_type: string;
+      quantity_on_hand_before: number | null; quantity_on_hand_after: number | null;
+      quantity_reserved_before: number | null; quantity_reserved_after: number | null;
+      quantity_on_hand_delta: number; quantity_reserved_delta: number;
+      reason: string; reference_code: string | null; changed_by_name: string | null; created_at: Date;
+    }>(
+      `SELECT m.id::text AS id, v.sku, COALESCE(v.variant_name, p.model_name) AS product_name,
+              m.movement_type, m.quantity_on_hand_before, m.quantity_on_hand_after,
+              m.quantity_reserved_before, m.quantity_reserved_after,
+              m.quantity_on_hand_delta, m.quantity_reserved_delta,
+              m.reason, m.reference_code, u.full_name AS changed_by_name, m.created_at
+       FROM inventory_movements m
+       JOIN product_variants v ON v.id = m.variant_id
+       JOIN products p ON p.id = v.product_id
+       LEFT JOIN users u ON u.id = m.changed_by
+       WHERE m.id = $1`,
+      [id]
+    );
+    const row = result.rows[0];
+    if (!row) throw new AppError('Không tìm thấy giao dịch kho.', 404, 'INVENTORY_MOVEMENT_NOT_FOUND');
+    return {
+      id: row.id,
+      sku: row.sku,
+      productName: row.product_name,
+      type: row.movement_type,
+      onHandBefore: row.quantity_on_hand_before == null ? null : Number(row.quantity_on_hand_before),
+      onHandAfter: row.quantity_on_hand_after == null ? null : Number(row.quantity_on_hand_after),
+      reservedBefore: row.quantity_reserved_before == null ? null : Number(row.quantity_reserved_before),
+      reservedAfter: row.quantity_reserved_after == null ? null : Number(row.quantity_reserved_after),
+      onHandDelta: Number(row.quantity_on_hand_delta),
+      reservedDelta: Number(row.quantity_reserved_delta),
+      reason: row.reason,
+      referenceCode: row.reference_code,
+      changedBy: row.changed_by_name,
+      createdAt: new Date(row.created_at).toISOString(),
+    };
+  }
+
   async movementHistory(sku: string, { page, pageSize }: InventoryMovementFilters) {
     requireDatabase();
     const variant = await pool.query<{

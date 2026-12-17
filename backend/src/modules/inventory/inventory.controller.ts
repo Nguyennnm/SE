@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { AppError } from '../../middleware/errorHandler.js';
 import { successResponse } from '../../shared/response.js';
 import { inventoryService } from './inventory.service.js';
+import { validateInventoryMovementFilters, validateInventoryMovementId } from './inventory.validation.js';
 
 function validateSku(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 180) {
@@ -24,6 +25,22 @@ function validatePagination(query: Request['query']) {
 }
 
 export class InventoryController {
+  async searchMovements(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json(successResponse(await inventoryService.searchMovements(validateInventoryMovementFilters(req.query))));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async movementDetail(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.json(successResponse(await inventoryService.movementDetail(validateInventoryMovementId(req.params.id))));
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async movementHistory(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const sku = validateSku(req.params.sku);
