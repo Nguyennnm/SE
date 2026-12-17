@@ -1,0 +1,13 @@
+.ca-specifications {
+  min-width: 0;
+  display: grid;
+  gap: 9px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 10px;
+  background: var(--workspace-soft);
+}
+.ca-specifications legend { padding: 0 4px; font-weight: 650; }
+.ca-spec-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 7px; }
+.ca-specifications > .ca-text-button { justify-self: start; }
