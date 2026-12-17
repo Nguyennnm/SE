@@ -18,6 +18,7 @@
     "test:order-validation": "tsx tests/order-validation.test.ts",
     "test:inventory-history": "tsx tests/inventory-history-validation.test.ts",
     "test:inventory-alerts": "tsx tests/inventory-alerts-validation.test.ts",
+    "test:inventory-adjustments": "tsx tests/inventory-adjustments-validation.test.ts",
     "test:promotion-discount": "tsx tests/promotion-discount.test.ts",
     "db:backup": "node scripts/database-backup.mjs backup",
     "db:verify-backup": "node scripts/database-backup.mjs verify",

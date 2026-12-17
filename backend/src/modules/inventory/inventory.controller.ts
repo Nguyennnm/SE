@@ -7,6 +7,10 @@ import { inventoryAlertsService } from './inventory-alerts.service.js';
 import {
   validateAlertSku, validateInventoryAlertFilters, validateInventoryAlertId, validateMinimumAvailable,
 } from './inventory-alerts.validation.js';
+import { inventoryAdjustmentsService } from './inventory-adjustments.service.js';
+import {
+  validateInventoryAdjustmentFilters, validateInventoryAdjustmentId, validateInventoryAdjustmentInput,
+} from './inventory-adjustments.validation.js';
 
 function validateSku(value: unknown): string {
   if (typeof value !== 'string' || !value.trim() || value.trim().length > 180) {
@@ -29,6 +33,56 @@ function validatePagination(query: Request['query']) {
 }
 
 export class InventoryController {
+  async listAdjustmentRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const user = req.auth;
+      if (!user) throw new AppError('Vui lòng đăng nhập để tiếp tục.', 401, 'AUTH_REQUIRED');
+      res.json(successResponse(await inventoryAdjustmentsService.listRequests(
+        validateInventoryAdjustmentFilters(req.query),
+        user.id,
+        user.permissions.includes('inventory:adjust:approve')
+      )));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async createAdjustmentRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const user = req.auth;
+      if (!user) throw new AppError('Vui lòng đăng nhập để tiếp tục.', 401, 'AUTH_REQUIRED');
+      res.status(201).json(successResponse(await inventoryAdjustmentsService.createRequest(
+        user.id, validateInventoryAdjustmentInput(req.body)
+      )));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async approveAdjustmentRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const user = req.auth;
+      if (!user) throw new AppError('Vui lòng đăng nhập để tiếp tục.', 401, 'AUTH_REQUIRED');
+      res.json(successResponse(await inventoryAdjustmentsService.approveRequest(
+        validateInventoryAdjustmentId(req.params.id), user.id
+      )));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async applyAdjustmentRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const user = req.auth;
+      if (!user) throw new AppError('Vui lòng đăng nhập để tiếp tục.', 401, 'AUTH_REQUIRED');
+      res.json(successResponse(await inventoryAdjustmentsService.applyRequest(
+        validateInventoryAdjustmentId(req.params.id), user.id
+      )));
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async listAlerts(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       res.json(successResponse(await inventoryAlertsService.listAlerts(validateInventoryAlertFilters(req.query))));
