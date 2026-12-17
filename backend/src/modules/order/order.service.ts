@@ -1,16 +1,17 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { isDatabaseConnected, pool } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import type { AuthUser } from '../../middleware/authMiddleware.js';
 import type { CheckoutInput } from './order.validation.js';
+import type { PaymentResult, PaymentResultInput } from './order.validation.js';
 
 export interface CheckoutOrder {
   id: number;
   orderCode: string;
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
   paymentMethod: 'cod' | 'sandbox';
-  paymentStatus: 'not_required' | 'pending' | 'paid' | 'failed';
+  paymentStatus: 'not_required' | 'pending' | 'paid' | 'failed' | 'cancelled' | 'unverified';
   subtotal: number;
   discount: number;
   total: number;
@@ -272,6 +273,223 @@ export class OrderService {
     }).catch(error => {
       if (error instanceof AppError) throw error;
       throw error;
+    });
+  }
+
+  async startPayment(user: AuthUser, orderCode: string): Promise<{
+    orderCode: string; transactionCode: string; amount: number; status: string;
+  }> {
+    requireDatabase();
+    return inTransaction(async client => {
+      const order = await client.query<{
+        id: number; order_code: string; payment_method: string; payment_status: string;
+        total_vnd: number; status: string;
+      }>(
+        `SELECT id, order_code, payment_method, payment_status, total_vnd, status
+         FROM orders
+         WHERE order_code = $1 AND user_id = $2
+         FOR UPDATE`,
+        [orderCode, user.id]
+      );
+      const row = order.rows[0];
+      if (!row) throw new AppError('Không tìm thấy đơn hàng hoặc đơn hàng không thuộc tài khoản của bạn.', 404, 'ORDER_NOT_FOUND');
+      if (row.payment_method !== 'sandbox') {
+        throw new AppError('Đơn hàng này không sử dụng thanh toán Sandbox.', 409, 'INVALID_PAYMENT_METHOD');
+      }
+      if (row.status === 'cancelled') {
+        throw new AppError('Đơn hàng đã bị hủy.', 409, 'ORDER_CANCELLED');
+      }
+      if (row.payment_status === 'paid') {
+        throw new AppError('Đơn hàng đã được thanh toán thành công.', 409, 'PAYMENT_ALREADY_PAID');
+      }
+
+      const pending = await client.query<{
+        transaction_code: string; amount_vnd: number; status: string;
+      }>(
+        `SELECT transaction_code, amount_vnd, status
+         FROM payment_transactions
+         WHERE order_id = $1 AND status = 'pending'
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1
+         FOR UPDATE`,
+        [row.id]
+      );
+      if (pending.rows[0]) {
+        return {
+          orderCode: row.order_code,
+          transactionCode: pending.rows[0].transaction_code,
+          amount: Number(pending.rows[0].amount_vnd),
+          status: 'pending',
+        };
+      }
+
+      const transactionCode = `SBX-${randomBytes(8).toString('hex').toUpperCase()}`;
+      const created = await client.query<{ transaction_code: string; amount_vnd: number; status: string }>(
+        `INSERT INTO payment_transactions (order_id, transaction_code, amount_vnd, status)
+         VALUES ($1, $2, $3, 'pending')
+         RETURNING transaction_code, amount_vnd, status`,
+        [row.id, transactionCode, Number(row.total_vnd)]
+      );
+      await client.query(
+        `UPDATE orders SET payment_status = 'pending'
+         WHERE id = $1`,
+        [row.id]
+      );
+      await client.query(
+        `INSERT INTO payment_audit (order_id, transaction_code, event, detail)
+         VALUES ($1, $2, 'payment.requested', $3::jsonb)`,
+        [row.id, transactionCode, JSON.stringify({ amount: Number(row.total_vnd) })]
+      );
+      const createdRow = created.rows[0];
+      return {
+        orderCode: row.order_code,
+        transactionCode: createdRow.transaction_code,
+        amount: Number(createdRow.amount_vnd),
+        status: createdRow.status,
+      };
+    });
+  }
+
+  async recordPaymentResult(user: AuthUser, input: PaymentResultInput): Promise<{
+    orderCode: string; transactionCode: string; amount: number; status: PaymentResult;
+    repeated: boolean; orderStatus: string;
+  }> {
+    requireDatabase();
+    return inTransaction(async client => {
+      const order = await client.query<{
+        id: number; order_code: string; payment_method: string; total_vnd: number; status: string;
+      }>(
+        `SELECT id, order_code, payment_method, total_vnd, status
+         FROM orders
+         WHERE order_code = $1 AND user_id = $2
+         FOR UPDATE`,
+        [input.orderCode, user.id]
+      );
+      const row = order.rows[0];
+      if (!row) {
+        await client.query(
+          `INSERT INTO payment_audit (order_id, transaction_code, event, detail)
+           VALUES (NULL, $1, 'payment.mismatch', $2::jsonb)`,
+          [input.transactionCode, JSON.stringify({ reason: 'order_not_found_or_not_owned', orderCode: input.orderCode, amount: input.amount })]
+        );
+        throw new AppError('Đơn hàng không tồn tại hoặc không thuộc tài khoản của bạn.', 404, 'ORDER_NOT_FOUND');
+      }
+      if (row.payment_method !== 'sandbox') {
+        throw new AppError('Đơn hàng không sử dụng thanh toán Sandbox.', 409, 'INVALID_PAYMENT_METHOD');
+      }
+      if (Number(row.total_vnd) !== input.amount) {
+        await client.query(
+          `INSERT INTO payment_audit (order_id, transaction_code, event, detail)
+           VALUES ($1, $2, 'payment.mismatch', $3::jsonb)`,
+          [row.id, input.transactionCode, JSON.stringify({ reason: 'amount_mismatch', expected: Number(row.total_vnd), received: input.amount })]
+        );
+        throw new AppError('Số tiền thanh toán không khớp với đơn hàng.', 409, 'PAYMENT_AMOUNT_MISMATCH');
+      }
+
+      const transaction = await client.query<{
+        id: number; status: PaymentResult | 'pending'; gateway_result: any;
+      }>(
+        `SELECT id, status, gateway_result
+         FROM payment_transactions
+         WHERE order_id = $1 AND transaction_code = $2
+         FOR UPDATE`,
+        [row.id, input.transactionCode]
+      );
+      if (!transaction.rows[0]) {
+        await client.query(
+          `INSERT INTO payment_audit (order_id, transaction_code, event, detail)
+           VALUES ($1, $2, 'payment.mismatch', $3::jsonb)`,
+          [row.id, input.transactionCode, JSON.stringify({ reason: 'transaction_not_found' })]
+        );
+        throw new AppError('Mã giao dịch không thuộc đơn hàng này.', 409, 'TRANSACTION_MISMATCH');
+      }
+
+      const tx = transaction.rows[0];
+      if (tx.status !== 'pending') {
+        const recorded = tx.gateway_result?.result;
+        if (recorded !== input.result) {
+          throw new AppError('Kết quả giao dịch đã được ghi nhận trước đó.', 409, 'PAYMENT_RESULT_MISMATCH');
+        }
+        return {
+          orderCode: row.order_code,
+          transactionCode: input.transactionCode,
+          amount: input.amount,
+          status: tx.status as PaymentResult,
+          repeated: true,
+          orderStatus: row.status,
+        };
+      }
+
+      await client.query(
+        `UPDATE payment_transactions
+         SET status = $2, gateway_result = $3::jsonb, updated_at = NOW()
+         WHERE id = $1`,
+        [tx.id, input.result, JSON.stringify({ result: input.result, amount: input.amount, orderCode: input.orderCode })]
+      );
+      await client.query(
+        `UPDATE orders SET payment_status = $2 WHERE id = $1`,
+        [row.id, input.result]
+      );
+      await client.query(
+        `INSERT INTO payment_audit (order_id, transaction_code, event, detail)
+         VALUES ($1, $2, $3, $4::jsonb)`,
+        [
+          row.id,
+          input.transactionCode,
+          input.result === 'paid' ? 'payment.success' : `payment.${input.result}`,
+          JSON.stringify({ amount: input.amount, orderStatus: row.status }),
+        ]
+      );
+      return {
+        orderCode: row.order_code,
+        transactionCode: input.transactionCode,
+        amount: input.amount,
+        status: input.result,
+        repeated: false,
+        orderStatus: row.status,
+      };
+    });
+  }
+
+  async paymentStatus(user: AuthUser, orderCode: string): Promise<{
+    orderCode: string; orderStatus: string; paymentStatus: string;
+    transaction: { transactionCode: string; amount: number; status: string; updatedAt: string } | null;
+  }> {
+    requireDatabase();
+    return inTransaction(async client => {
+      const order = await client.query<{
+        id: number; order_code: string; status: string; payment_status: string;
+      }>(
+        `SELECT id, order_code, status, payment_status
+         FROM orders
+         WHERE order_code = $1 AND user_id = $2
+         FOR UPDATE`,
+        [orderCode, user.id]
+      );
+      const row = order.rows[0];
+      if (!row) throw new AppError('Không tìm thấy đơn hàng hoặc đơn hàng không thuộc tài khoản của bạn.', 404, 'ORDER_NOT_FOUND');
+      const tx = await client.query<{
+        transaction_code: string; amount_vnd: number; status: string; updated_at: Date;
+      }>(
+        `SELECT transaction_code, amount_vnd, status, updated_at
+         FROM payment_transactions
+         WHERE order_id = $1
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1`,
+        [row.id]
+      );
+      const latest = tx.rows[0];
+      return {
+        orderCode: row.order_code,
+        orderStatus: row.status,
+        paymentStatus: row.payment_status,
+        transaction: latest ? {
+          transactionCode: latest.transaction_code,
+          amount: Number(latest.amount_vnd),
+          status: latest.status,
+          updatedAt: new Date(latest.updated_at).toISOString(),
+        } : null,
+      };
     });
   }
 }

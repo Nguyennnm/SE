@@ -47,7 +47,8 @@ Phạm vi là schema ứng dụng `public`, không bao gồm Supabase Auth/Stora
 | UC19 — Giỏ hàng khách, tăng/giảm/xóa SKU, mã `TECH500K` | Đã tích hợp |
 | Sắp xếp **Bán chạy (30 ngày)** | Đã tích hợp Frontend → API → view PostgreSQL |
 | `orders`, `order_items`, `product_sales_30d` | Có migration `009_orders_best_selling.sql` |
-| Checkout/thanh toán/ghi nhận đơn từ giao diện | **Chưa triển khai**; giỏ hàng không phải đơn đã bán |
+| UC20 — Checkout đặt hàng trực tuyến | Đã tích hợp: form nhận hàng, COD/sandbox, tạo đơn atomic, giữ tồn kho và idempotency |
+| UC21 — Thanh toán Sandbox | Đã tích hợp: tạo giao dịch, ghi nhận kết quả, đối soát mã đơn/số tiền/mã giao dịch và idempotency |
 
 Người phát triển/kiểm thử cần dùng cùng phiên bản mã nguồn mà nhóm đã thống nhất.
 Database chung đã có view bán chạy; với DB local riêng, kiểm tra migration trước
