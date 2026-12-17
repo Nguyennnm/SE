@@ -12,6 +12,8 @@ import {
 } from '../services/cartApi';
 import { Icon } from './Icon';
 import { ProductImage } from './ProductImage';
+import { getSessionUser } from '../services/session';
+import { checkout, type CheckoutOrder } from '../services/orderApi';
 import '../cart.css';
 import '../cart-design.css';
 
@@ -44,6 +46,17 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
   const [checkoutNotice, setCheckoutNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [checkoutResult, setCheckoutResult] = useState<CheckoutOrder | null>(null);
+  const [requestKey, setRequestKey] = useState('');
+  const sessionUser = getSessionUser();
+  const [delivery, setDelivery] = useState({
+    fullName: sessionUser?.fullName ?? '',
+    phone: sessionUser?.phone ?? '',
+    address: sessionUser?.address ?? '',
+    paymentMethod: 'cod' as 'cod' | 'sandbox',
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -140,6 +153,48 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
   };
 
   const clearCoupon = () => mutate(() => removeCartCoupon(token));
+
+  const openCheckout = () => {
+    if (!sessionUser) {
+      sessionStorage.setItem('techstore-login-return', '#/gio-hang');
+      window.location.hash = '#/dang-nhap';
+      return;
+    }
+    setRequestKey(window.crypto.randomUUID().replaceAll('-', '').slice(0, 32));
+    setCheckoutError('');
+    setCheckoutOpen(true);
+  };
+
+  const submitCheckout = async () => {
+    setBusy(true);
+    setCheckoutError('');
+    try {
+      if (!delivery.fullName.trim() || !delivery.phone.trim() || !delivery.address.trim()) {
+        throw new Error('Vui lòng nhập đầy đủ họ tên, số điện thoại và địa chỉ nhận hàng.');
+      }
+      const result = await checkout(token, {
+        requestKey,
+        fullName: delivery.fullName,
+        phone: delivery.phone,
+        address: delivery.address,
+        paymentMethod: delivery.paymentMethod,
+        couponCode: cart.couponCode,
+        confirmedItems: cart.items.map(item => ({
+          sku: item.sku,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice ?? 0,
+        })),
+      });
+      setCheckoutResult(result.order);
+      setCheckoutOpen(false);
+      const emptyCart = await getCart(token);
+      applyCart(emptyCart);
+    } catch (err) {
+      setCheckoutError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Không thể tạo đơn hàng.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const changedItems = cart.items.filter(item => item.priceChanged || item.quantity > item.availableStock);
   const invalidQuantity = cart.items.some(item => {
@@ -239,7 +294,7 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
             {cart.discount > 0 && <div className="cart-summary-row cart-promotion"><span>Khuyến mãi</span><b>−{money(cart.discount)}</b></div>}
             <div className="cart-summary-total"><b>Tổng tiền</b><strong>{money(cart.total)}</strong></div>
             <small className="cart-vat">(Đã bao gồm VAT)</small>
-            <button className="cart-checkout" disabled={checkoutBlocked} onClick={() => setCheckoutNotice('Luồng đặt hàng chưa được triển khai trong phạm vi demo.')}>TIẾN HÀNH ĐẶT HÀNG</button>
+            <button className="cart-checkout" disabled={checkoutBlocked} onClick={openCheckout}>TIẾN HÀNH ĐẶT HÀNG</button>
             {checkoutNotice && <p className="cart-checkout-note" role="status">{checkoutNotice}</p>}
             {!invalidQuantity && !busy && cart.items.some(item => !item.isAvailable || item.priceChanged)
               && <p className="cart-confirm-hint">Vui lòng xác nhận thay đổi giá/tồn kho trước khi đặt hàng</p>}
@@ -249,6 +304,45 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
         </div>
         {invalidQuantity && <p className="cart-validation-note" role="alert">Vui lòng sửa số lượng không hợp lệ trước khi tiếp tục.</p>}
       </>}
+
+    {checkoutResult && <div className="cart-order-result" role="status">
+      <div><Icon name="shield" size={20}/><b>Đặt hàng thành công</b></div>
+      <p>Mã đơn: <strong>{checkoutResult.orderCode}</strong> · Trạng thái: <strong>{checkoutResult.status === 'pending' ? 'Chờ xác nhận' : checkoutResult.status}</strong></p>
+      <p>Thanh toán: <strong>{checkoutResult.paymentMethod === 'cod'
+        ? 'Thanh toán khi nhận hàng'
+        : 'Sandbox - đang chờ thanh toán'}</strong></p>
+      <p>Tổng tiền: <strong>{money(checkoutResult.total)}</strong></p>
+    </div>}
+
+    {checkoutOpen && <div className="cart-checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
+      <div className="cart-checkout-panel">
+        <div className="cart-checkout-panel-head">
+          <h2 id="checkout-title">Thông tin đặt hàng</h2>
+          <button aria-label="Đóng" onClick={() => setCheckoutOpen(false)} disabled={busy}><Icon name="close" size={18}/></button>
+        </div>
+        <div className="cart-checkout-fields">
+          <label>Họ tên người nhận
+            <input value={delivery.fullName} onChange={event => setDelivery(current => ({ ...current, fullName: event.target.value }))} disabled={busy}/>
+          </label>
+          <label>Số điện thoại
+            <input value={delivery.phone} onChange={event => setDelivery(current => ({ ...current, phone: event.target.value }))} disabled={busy}/>
+          </label>
+          <label>Địa chỉ nhận hàng
+            <textarea value={delivery.address} onChange={event => setDelivery(current => ({ ...current, address: event.target.value }))} disabled={busy}/>
+          </label>
+          <fieldset>
+            <legend>Phương thức thanh toán</legend>
+            <label><input type="radio" name="payment" value="cod" checked={delivery.paymentMethod === 'cod'} onChange={() => setDelivery(current => ({ ...current, paymentMethod: 'cod' }))} disabled={busy}/> Thanh toán khi nhận hàng (COD)</label>
+            <label><input type="radio" name="payment" value="sandbox" checked={delivery.paymentMethod === 'sandbox'} onChange={() => setDelivery(current => ({ ...current, paymentMethod: 'sandbox' }))} disabled={busy}/> Thanh toán sandbox (trả trước)</label>
+          </fieldset>
+        </div>
+        <div className="cart-checkout-confirm">
+          <div><span>Tổng thanh toán</span><strong>{money(cart.total)}</strong></div>
+          {checkoutError && <p className="cart-coupon-error" role="alert">{checkoutError}</p>}
+          <button className="cart-primary" onClick={submitCheckout} disabled={busy}>{busy ? 'Đang xử lý...' : 'XÁC NHẬN ĐẶT HÀNG'}</button>
+        </div>
+      </div>
+    </div>}
 
     <footer className="cart-design-footer">
       <div><b>TechStore</b><span>Chọn công nghệ tốt, sống tiện nghi hơn</span></div>
