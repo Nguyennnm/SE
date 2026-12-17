@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getProduct, getSimilarProducts, selectProductVariant, type Product, type ProductVariant } from '../services/productApi';
 import { ApiError } from '../services/apiClient';
+import { buildDescriptionBlocks } from '../utils/productDescription';
 import { ProductImage } from './ProductImage';
 import { ProductCard } from './ProductCard';
 import { Icon } from './Icon';
@@ -128,7 +129,7 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
   const mainImage = images[imageIndex] ?? images[0];
   const stock = p.stock;
   const canBuy = stock > 0 && p.price != null;
-  const description = (p.description ?? '').trim();
+  const descriptionBlocks = buildDescriptionBlocks(p.description, images, p.variantName ?? p.name);
   const specs = p.specs ?? {};
   const generalRows: [string, string][] = [['Thương hiệu', p.brand || MISSING], ['Bảo hành', p.warranty || MISSING],
     ...GENERAL_ROWS.map(([key, label]): [string, string] => [label, specText(specs, key) || MISSING])];
@@ -212,7 +213,25 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
         </div>
         {tab === 'description'
           ? <div className={`pdp-description ${expanded ? 'is-expanded' : ''}`} role="tabpanel">
-              {description ? description.split(/\n+/).map((line, i) => <p key={i}>{line}</p>) : <p className="pdp-missing">Chưa có mô tả cho sản phẩm này.</p>}
+              {descriptionBlocks.length
+                ? descriptionBlocks.map((block, i) => {
+                  if (block.type === 'heading') {
+                    return block.level === 2
+                      ? <h3 key={i} className="pdp-desc-h2">{block.text}</h3>
+                      : <h4 key={i} className="pdp-desc-h3">{block.text}</h4>;
+                  }
+                  if (block.type === 'feature') {
+                    return <p key={i} className="pdp-desc-feature"><b>{block.label}:</b> {block.body}</p>;
+                  }
+                  if (block.type === 'image') {
+                    return <figure key={`${block.src}-${i}`} className="pdp-desc-figure" data-image-order={block.order}>
+                      <img src={block.src} alt={block.alt} loading="lazy" referrerPolicy="no-referrer"/>
+                      {block.caption && <figcaption>{block.caption}</figcaption>}
+                    </figure>;
+                  }
+                  return <p key={i}>{block.text}</p>;
+                })
+                : <p className="pdp-missing">Chưa có mô tả cho sản phẩm này.</p>}
             </div>
           : <div className={`pdp-specs ${expanded ? 'is-expanded' : ''}`} role="tabpanel">
               <h3>Thông tin chung</h3>
