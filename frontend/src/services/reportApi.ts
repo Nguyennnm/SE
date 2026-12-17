@@ -25,8 +25,19 @@ export interface ProductReport {
 }
 export interface InventoryReport {
   snapshotAt: string; note: string;
-  rows: { sku: string; productName: string; variantName: string | null; category: string; brand: string; tracked: boolean; onHand: number; reserved: number; available: number; unitPrice: number | null; stockValue: number; threshold: number; level: 'ok' | 'low' | 'out' }[];
+  rows: { sku: string; productName: string; variantName: string | null; category: string; brand: string; tracked: boolean; onHand: number; reserved: number; available: number; lastUpdatedAt: string | null; unitPrice: number | null; stockValue: number; threshold: number; level: 'ok' | 'low' | 'out' }[];
   summary: { skuCount: number; totalUnits: number; totalValue: number; lowStock: number; outOfStock: number; untracked: number };
+}
+export interface InventoryMovementHistory {
+  sku: string;
+  productName: string;
+  onHand: number;
+  reserved: number;
+  available: number;
+  snapshotAt: string;
+  lastUpdatedAt: string | null;
+  movements: { type: string; onHandDelta: number; reservedDelta: number; reason: string; referenceCode: string | null; changedBy: string | null; createdAt: string }[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
 }
 export interface OrderStatusReport {
   period: Period; generatedAt: string; total: number; byStatus: StatusCount[]; cancellationRate: number; averageConfirmHours: number | null;
@@ -41,6 +52,10 @@ export const getDashboard = (params: Period) => get<Dashboard>('dashboard', { ..
 export const getSalesReport = (params: Period & { groupBy: string }) => get<SalesReport>('sales', { ...params });
 export const getProductReport = (params: Period & { category?: string; brand?: string; q?: string }) => get<ProductReport>('products', { ...params });
 export const getInventoryReport = (params: { category?: string; level?: string; threshold?: number; q?: string }) => get<InventoryReport>('inventory', { ...params });
+export const getInventoryMovementHistory = async (sku: string, page = 1, pageSize = 20) =>
+  (await apiClient.get<Envelope<InventoryMovementHistory>>(
+    `/inventory/${encodeURIComponent(sku)}/history${qs({ page, pageSize })}`
+  )).data.data;
 export const getOrderStatusReport = (params: Period & { status?: string }) => get<OrderStatusReport>('order-status', { ...params });
 
 export const ORDER_STATUS_LABEL: Record<string, string> = {
