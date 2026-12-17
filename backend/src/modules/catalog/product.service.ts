@@ -29,6 +29,14 @@ function normalizeText(str: string): string {
 const stripAccents = (expr: string) =>
   `translate(unaccent(lower(${expr})), 'đ', 'd')`;
 
+function sanitizeStoreBranding(text?: string | null): string | undefined {
+  if (typeof text !== 'string') return undefined;
+  const cleaned = text
+    .replace(/phongvu\.vn/gi, 'techstore.vn')
+    .replace(/phong\s*v[uũ]/gi, 'TechStore');
+  return cleaned.trim() ? cleaned : undefined;
+}
+
 function requireMockMode(): void {
   if (!env.ALLOW_MOCK_DATA) {
     throw new AppError('Chưa kết nối được PostgreSQL. Vui lòng kiểm tra database và cấu hình kết nối.', 503, 'DATABASE_UNAVAILABLE');
@@ -285,11 +293,14 @@ export class ProductService {
       );
       const byProduct = new Map<number, ProductVariant[]>();
       for (const v of variantsRes.rows) {
+        if (v.short_description) v.short_description = sanitizeStoreBranding(v.short_description);
         const arr = byProduct.get(v.product_id) ?? [];
         arr.push(v);
         byProduct.set(v.product_id, arr);
       }
       for (const item of items) {
+        if (item.short_description) item.short_description = sanitizeStoreBranding(item.short_description);
+        if (item.description) item.description = sanitizeStoreBranding(item.description);
         const variants = byProduct.get(Number(item.id)) ?? [];
         item.variants = byVariant ? variants.filter(v => Number(v.id) === Number(item.selected_variant_id)) : variants;
       }
@@ -452,7 +463,7 @@ export class ProductService {
       const variantsRes = await query<ProductVariant & { product_id: number }>(
         `SELECT v.id, v.sku, v.variant_name, v.ram_gb, v.storage_gb,
                 v.selling_price_vnd, v.price_vnd, v.is_active,
-                v.specifications, v.short_description,
+                v.specifications, v.short_description, v.source_description_text,
                 GREATEST(COALESCE(i.quantity_on_hand, 0) - COALESCE(i.quantity_reserved, 0), 0) AS stock
          FROM product_variants v
          LEFT JOIN inventory_items i ON i.variant_id = v.id
@@ -462,26 +473,34 @@ export class ProductService {
       );
 
       const imagesRes = await query<ProductImage>(
-        `SELECT id, variant_id, image_url, alt_text, is_primary
+        `SELECT id, variant_id, image_url, alt_text, is_primary, display_order
          FROM product_images
          WHERE product_id = $1
          ORDER BY display_order ASC, id ASC`,
         [Number(product.id)]
       );
 
-      const stock = variantsRes.rows.reduce(
+      const sanitizedVariants = variantsRes.rows.map((v) => ({
+        ...v,
+        short_description: sanitizeStoreBranding(v.short_description),
+        source_description_text: sanitizeStoreBranding(v.source_description_text) ?? null,
+      }));
+
+      const stock = sanitizedVariants.reduce(
         (sum, v) => sum + Math.max(0, Number(v.stock) || 0),
         0
       );
 
       return {
         ...product,
+        short_description: sanitizeStoreBranding(product.short_description),
+        description: sanitizeStoreBranding(product.description),
         selling_price_vnd: product.price ?? undefined,
         stock,
         // Chưa có bảng đánh giá (UC26 ngoài phạm vi PA4): trả NULL thay vì bịa 4.6/50
         rating: null,
         review_count: null,
-        variants: variantsRes.rows,
+        variants: sanitizedVariants,
         images: imagesRes.rows,
       };
     }
