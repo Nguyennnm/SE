@@ -6,6 +6,7 @@ export interface ProductImage {
   image_url: string;
   alt_text?: string;
   is_primary?: boolean;
+  display_order?: number;
 }
 
 export interface ProductVariant {
@@ -20,6 +21,7 @@ export interface ProductVariant {
   is_active: boolean;
   specifications?: Record<string, any>;
   short_description?: string;
+  source_description_text?: string | null;
 }
 
 export interface Product {

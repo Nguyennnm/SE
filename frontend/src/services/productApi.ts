@@ -1,4 +1,5 @@
 import { apiClient } from './apiClient';
+import { sanitizeDescriptionText } from '../utils/productDescription';
 
 export interface ProductVariant {
   id?: number | string;
@@ -11,12 +12,13 @@ export interface ProductVariant {
   stock: number;
   specifications?: Record<string, unknown>;
   short_description?: string;
+  source_description_text?: string | null;
 }
 interface ApiProduct {
   id: number | string; name: string; brand: string; category: string; category_code: string;
   price: number | null; original_price?: number | null; stock: number; rating: number | null;
   review_count: number | null; sold_30d?: number | string; demo_sold_30d?: number | string; image_url?: string; variants?: ProductVariant[];
-  images?: { variant_id?: number | string | null; image_url: string; alt_text?: string }[];
+  images?: { variant_id?: number | string | null; image_url: string; alt_text?: string; display_order?: number | null }[];
   variant_count?: number;
   specifications?: Record<string, unknown>; short_description?: string;
   description?: string | null; warranty_months?: number | null;
@@ -50,7 +52,8 @@ function adaptProduct(p: ApiProduct, preferredSku?: string): Product {
   const selected = preferredSku ? p.variants?.find(v => v.sku === preferredSku) : undefined;
   const v = selected ?? p.variants?.[0];
   const variantImages = p.images?.filter(i => v?.id != null && String(i.variant_id) === String(v.id));
-  const images = variantImages?.length ? variantImages : p.images?.filter(i => i.variant_id == null);
+  const rawImages = variantImages?.length ? variantImages : p.images?.filter(i => i.variant_id == null);
+  const images = rawImages?.slice().sort((a, b) => (a.display_order ?? Number.MAX_SAFE_INTEGER) - (b.display_order ?? Number.MAX_SAFE_INTEGER));
   // Model-level specs were imported from one SKU; do not inherit that SKU's
   // processor/color/etc. when the selected SKU has an incomplete spec sheet.
   const specs = v?.specifications ?? p.specifications ?? {};
@@ -58,6 +61,8 @@ function adaptProduct(p: ApiProduct, preferredSku?: string): Product {
     for (const key of keys) if (typeof specs[key] === 'string' || typeof specs[key] === 'number') return String(specs[key]);
     return '';
   };
+  const rawDescription = v?.source_description_text || v?.short_description || p.description || p.short_description || undefined;
+  const description = rawDescription ? sanitizeDescriptionText(rawDescription) || undefined : undefined;
   return {
     id: String(p.id), name: p.name, brand: p.brand, category: p.category,
     price: (v ? v.selling_price_vnd : p.price) == null ? null : Number(v ? v.selling_price_vnd : p.price), originalPrice: p.original_price == null ? null : Number(p.original_price),
@@ -65,7 +70,7 @@ function adaptProduct(p: ApiProduct, preferredSku?: string): Product {
     processor: text('cpu', 'cpu_chipset', 'chipset', 'Bộ vi xử lý', 'CPU') || 'Xem thông số chi tiết',
     ram: v?.ram_gb ?? null, storage: v?.storage_gb ? `${v.storage_gb}GB` : text('storage'),
     display: text('screen', 'display', 'Màn hình') || 'Chưa có thông tin',
-    imageUrl: images?.[0]?.image_url ?? (p.images ? undefined : p.image_url), images: images?.map(i => i.image_url) ?? [], variants: p.variants ?? [], description: v?.short_description || p.short_description || p.description || undefined, selectedSku: v?.sku,
+    imageUrl: images?.[0]?.image_url ?? (p.images ? undefined : p.image_url), images: images?.map(i => i.image_url) ?? [], variants: p.variants ?? [], description, selectedSku: v?.sku,
     sold30d: p.sold_30d == null ? undefined : Number(p.sold_30d),
     demoSold30d: p.demo_sold_30d == null ? undefined : Number(p.demo_sold_30d),
     variantName: v?.variant_name, variantCount: p.variant_count ?? p.variants?.length ?? 0,
