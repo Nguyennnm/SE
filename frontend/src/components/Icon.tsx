@@ -17,6 +17,19 @@ const paths: Record<string, React.ReactNode> = {
   return: <><path d="M4 5v6h6M4 11a8 8 0 1 1 1 7"/></>,
   cart: <><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.5L21 8H6.2"/><circle cx="10" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></>,
   spark: <path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3 3-7Z"/>,
+  menu: <path d="M4 6h16M4 12h16M4 18h16"/>,
+  plus: <path d="M12 5v14M5 12h14"/>,
+  box: <><path d="m12 3 9 5v8l-9 5-9-5V8l9-5Z"/><path d="m3 8 9 5 9-5m-9 5v8M7.5 5.5l9 5"/></>,
+  tag: <><path d="M3 4h8l9 9-7 7-9-9V4Z"/><circle cx="8" cy="8" r="1"/></>,
+  activity: <path d="M3 12h4l3-7 4 14 3-7h4"/>,
+  history: <><path d="M4 5v5h5M4.6 9a8 8 0 1 1 .4 7M12 8v4l3 2"/></>,
+  bell: <path d="M10 20a2 2 0 0 0 4 0M5 17h14l-2-3V9A5 5 0 0 0 7 9v5l-2 3Z"/>,
+  users: <><circle cx="10" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2m1-15a3 3 0 0 1 0 6m1 3a4 4 0 0 1 2 4v2"/></>,
+  external: <path d="M14 4h6v6M20 4l-8 8m-2-7H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/>,
+  logout: <path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5m5-13 5 5-5 5m5-5H9"/>,
+  edit: <path d="m13 6 5 5M4 20l5-1 11-11-5-5L4 14v6Z"/>,
+  info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></>,
+  check: <path d="m5 12 4 4L19 6"/>,
 };
 export function Icon({ name, size = 20, style }: { name: string; size?: number; style?: CSSProperties }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={style}>{paths[name] ?? paths.laptop}</svg>;
