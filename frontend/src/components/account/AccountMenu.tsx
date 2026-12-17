@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { fetchMe, logout } from '../../services/authApi';
 import { useSessionUser } from './ui';
+import { catalogFeatures } from '../admin/catalogFeatures';
+import { inventoryFeatures } from '../admin/inventoryFeatures';
 
-const ADMIN_PERMISSIONS = ['reports:view', 'customers:read', 'users:manage', 'roles:manage'];
+const ADMIN_PERMISSIONS = [
+  'reports:view', 'customers:read', 'users:manage', 'roles:manage',
+  ...catalogFeatures.flatMap(feature => feature.permissions),
+  ...inventoryFeatures.flatMap(feature => feature.permissions),
+];
 
 /** Nút tài khoản trên thanh đầu trang: Đăng nhập / tên người dùng + menu (Hồ sơ, Quản trị, Đăng xuất). */
 export function AccountMenu({ onLoggedOut }: { onLoggedOut?: () => void }) {
@@ -41,6 +47,8 @@ export function AccountMenu({ onLoggedOut }: { onLoggedOut?: () => void }) {
     {open && <div className="account-dropdown" role="menu">
       <div className="account-dropdown-head"><b>{user.fullName}</b><small>{user.email} · {user.roleName}</small></div>
       <a role="menuitem" href="#/ho-so" id="menu-profile" onClick={() => setOpen(false)}>Hồ sơ cá nhân</a>
+      <a role="menuitem" href="#/don-hang" id="menu-orders" onClick={() => setOpen(false)}>Đơn hàng của tôi</a>
+      <a role="menuitem" href="#/lich-su-mua-hang" id="menu-purchase-history" onClick={() => setOpen(false)}>Lịch sử mua hàng</a>
       <a role="menuitem" href="#/ho-so/doi-mat-khau" id="menu-change-password" onClick={() => setOpen(false)}>Đổi mật khẩu</a>
       {canAdmin && <a role="menuitem" href="#/admin" id="menu-admin" onClick={() => setOpen(false)}>Trang quản trị</a>}
       <button role="menuitem" id="menu-logout" onClick={signOut}>Đăng xuất</button>

@@ -50,6 +50,34 @@ export interface CheckoutInput {
 
 interface Envelope<T> { success: boolean; data: T }
 
+export interface TrackedOrderSummary {
+  id: number;
+  orderCode: string;
+  status: string;
+  paymentMethod: 'cod' | 'sandbox';
+  paymentStatus: string;
+  total: number;
+  createdAt: string;
+  itemCount: number;
+}
+
+export interface TrackedOrder extends TrackedOrderSummary {
+  subtotal: number;
+  discount: number;
+  fullName: string;
+  phone: string;
+  shippingAddress: string;
+  items: Array<{ sku: string; name: string; quantity: number; unitPrice: number }>;
+  history: Array<{ status: string; note: string | null; createdAt: string }>;
+  paymentTransactions: Array<{
+    transactionCode: string;
+    amount: number;
+    status: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+}
+
 export async function checkout(token: string, input: CheckoutInput) {
   const { data } = await apiClient.request<Envelope<{ order: CheckoutOrder; repeated: boolean }>>('/orders/checkout', {
     method: 'POST',
@@ -82,6 +110,18 @@ export async function submitSandboxPayment(input: {
 export async function getSandboxPaymentStatus(orderCode: string) {
   const { data } = await apiClient.request<Envelope<PaymentStatus>>(
     `/orders/${encodeURIComponent(orderCode)}/payment/status`
+  );
+  return data.data;
+}
+
+export async function getMyOrders() {
+  const { data } = await apiClient.get<Envelope<TrackedOrderSummary[]>>('/orders/my');
+  return data.data;
+}
+
+export async function getOrderDetail(orderCode: string) {
+  const { data } = await apiClient.get<Envelope<TrackedOrder>>(
+    `/orders/${encodeURIComponent(orderCode)}`
   );
   return data.data;
 }
