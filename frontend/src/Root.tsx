@@ -3,6 +3,12 @@ import App from './App';
 import { ForgotPasswordPage, LoginPage, ProfilePage, RegisterPage } from './components/account/AuthPages';
 import { AdminPage } from './components/admin/AdminLayout';
 import { OrderTrackingPage } from './components/account/OrderTrackingPage';
+import { PromotionPage } from './components/PromotionPage';
+
+function legacyAdminHash() {
+  const path = window.location.pathname.replace(/\/$/, '');
+  return /^\/admin\/(catalog|inventory)(\/[^/]+)?$/.test(path) ? `#${path}${window.location.search}` : '';
+}
 
 function legacyAdminHash() {
   const path = window.location.pathname.replace(/\/$/, '');
@@ -44,6 +50,7 @@ export default function Root() {
     const code = window.location.hash.match(/^#\/lich-su-mua-hang\/(.+)$/)?.[1];
     return <OrderTrackingPage orderCode={code ? decodeURIComponent(code) : undefined} historyMode/>;
   }
+  if (hash.startsWith('#/khuyen-mai')) return <PromotionPage/>;
   if (hash.startsWith('#/admin')) return <AdminPage hash={hash}/>;
   return <App/>;
 }

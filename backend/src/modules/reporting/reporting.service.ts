@@ -211,6 +211,7 @@ export class ReportingService {
          SELECT v.sku, p.model_name AS product_name, v.variant_name, c.name AS category, b.name AS brand,
            i.id IS NOT NULL AS tracked,
            COALESCE(i.quantity_on_hand, 0)::int AS on_hand, COALESCE(i.quantity_reserved, 0)::int AS reserved,
+           i.updated_at AS last_updated_at,
            GREATEST(COALESCE(i.quantity_on_hand, 0) - COALESCE(i.quantity_reserved, 0), 0)::int AS available,
            v.selling_price_vnd AS unit_price,
            (COALESCE(i.quantity_on_hand, 0) * COALESCE(v.selling_price_vnd, 0)) AS stock_value,
@@ -225,6 +226,7 @@ export class ReportingService {
     const rows = result.rows.map(row => ({
       sku: row.sku, productName: row.product_name, variantName: row.variant_name, category: row.category, brand: row.brand,
       tracked: row.tracked, onHand: num(row.on_hand), reserved: num(row.reserved), available: num(row.available),
+      lastUpdatedAt: row.last_updated_at ? new Date(row.last_updated_at).toISOString() : null,
       unitPrice: row.unit_price == null ? null : num(row.unit_price), stockValue: num(row.stock_value), threshold: num(row.threshold),
       level: num(row.available) === 0 ? 'out' : num(row.available) <= num(row.threshold) ? 'low' : 'ok',
     }));
@@ -238,7 +240,7 @@ export class ReportingService {
         outOfStock: rows.filter(r => r.level === 'out').length,
         untracked: rows.filter(r => !r.tracked).length,
       },
-      note: 'Số liệu tồn tại thời điểm xem báo cáo; tồn kho là dữ liệu mô phỏng. Báo cáo không tự điều chỉnh số lượng.',
+      note: 'Số liệu tồn tại thời điểm xem; báo cáo chỉ đọc và không tự điều chỉnh số lượng.',
     };
   }
 

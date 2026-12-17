@@ -5,7 +5,16 @@ import { catalogFeatures } from '../admin/catalogFeatures';
 import { inventoryFeatures } from '../admin/inventoryFeatures';
 
 const ADMIN_PERMISSIONS = [
-  'reports:view', 'customers:read', 'users:manage', 'roles:manage',
+  'reports:view',
+  'customers:read',
+  'inventory:read',
+  'inventory:alerts:read',
+  'inventory:alerts:manage',
+  'inventory:adjust:request',
+  'inventory:adjust:approve',
+  'inventory:adjust:apply',
+  'users:manage',
+  'roles:manage',
   ...catalogFeatures.flatMap(feature => feature.permissions),
   ...inventoryFeatures.flatMap(feature => feature.permissions),
 ];
