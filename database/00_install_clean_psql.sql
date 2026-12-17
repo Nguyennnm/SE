@@ -12,3 +12,5 @@
 \ir migrations/009_orders_best_selling.sql
 \ir 03_check_import.sql
 \ir migrations/016_accounts_rbac_customers.sql
+\ir migrations/015_inventory_adjustments.sql
+\ir migrations/013_inventory_foundation.sql
