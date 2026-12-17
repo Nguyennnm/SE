@@ -1,4 +1,11 @@
 import type { Application } from 'express';
+import cors from 'cors';
+import { pool } from '../../config/database.js';
+import { env } from '../../config/env.js';
+import { resolveInventoryIdentity } from '../../middleware/authMiddleware.js';
+import { createInventoryRouter } from './inventory.routes.js';
 
-// Inventory branches register their protected routes here.
-export function mountInventoryAdmin(_app: Application): void {}
+export function mountInventoryAdmin(app: Application): void {
+  app.use('/api/inventory', cors({ origin: env.CLIENT_URL, credentials: true }),
+    createInventoryRouter(pool, resolveInventoryIdentity));
+}
