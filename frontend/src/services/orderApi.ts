@@ -13,6 +13,31 @@ export interface CheckoutOrder {
   items: Array<{ sku: string; name: string; quantity: number; unitPrice: number }>;
 }
 
+export interface SandboxPaymentStart {
+  orderCode: string;
+  transactionCode: string;
+  amount: number;
+  status: 'pending';
+}
+
+export type PaymentResult = 'paid' | 'failed' | 'cancelled' | 'unverified';
+
+export interface SandboxPaymentResult {
+  orderCode: string;
+  transactionCode: string;
+  amount: number;
+  status: PaymentResult;
+  repeated: boolean;
+  orderStatus: string;
+}
+
+export interface PaymentStatus {
+  orderCode: string;
+  orderStatus: string;
+  paymentStatus: string;
+  transaction: { transactionCode: string; amount: number; status: string; updatedAt: string } | null;
+}
+
 export interface CheckoutInput {
   requestKey: string;
   fullName: string;
@@ -31,5 +56,32 @@ export async function checkout(token: string, input: CheckoutInput) {
     headers: { 'X-Cart-Token': token },
     body: input,
   });
+  return data.data;
+}
+
+export async function startSandboxPayment(orderCode: string) {
+  const { data } = await apiClient.request<Envelope<SandboxPaymentStart>>(`/orders/${encodeURIComponent(orderCode)}/payment/start`, {
+    method: 'POST',
+  });
+  return data.data;
+}
+
+export async function submitSandboxPayment(input: {
+  transactionCode: string;
+  orderCode: string;
+  amount: number;
+  result: PaymentResult;
+}) {
+  const { data } = await apiClient.request<Envelope<SandboxPaymentResult>>('/orders/payment/result', {
+    method: 'POST',
+    body: input,
+  });
+  return data.data;
+}
+
+export async function getSandboxPaymentStatus(orderCode: string) {
+  const { data } = await apiClient.request<Envelope<PaymentStatus>>(
+    `/orders/${encodeURIComponent(orderCode)}/payment/status`
+  );
   return data.data;
 }
