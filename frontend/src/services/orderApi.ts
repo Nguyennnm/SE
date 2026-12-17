@@ -125,3 +125,16 @@ export async function getOrderDetail(orderCode: string) {
   );
   return data.data;
 }
+
+export async function cancelOrder(orderCode: string, reason: string) {
+  const { data } = await apiClient.request<Envelope<{
+    orderCode: string;
+    status: 'cancelled';
+    refundReviewRequired: boolean;
+    repeated: boolean;
+  }>>(`/orders/${encodeURIComponent(orderCode)}/cancel`, {
+    method: 'POST',
+    body: { reason },
+  });
+  return data.data;
+}

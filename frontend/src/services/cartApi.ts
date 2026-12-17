@@ -25,6 +25,7 @@ export interface Cart {
   itemCount: number;
   subtotal: number;
   couponCode: string | null;
+  couponError: string | null;
   discount: number;
   total: number;
 }
