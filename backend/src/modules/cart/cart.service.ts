@@ -113,7 +113,7 @@ function toCart(rows: CartItemRow[], couponCode: string | null, discount = 0, co
       id: Number(row.id),
       sku: row.sku,
       productId: String(row.product_id),
-      name: row.variant_name || row.model_name,
+      name: row.model_name,
       brand: row.brand,
       category: row.category,
       categoryCode: row.category_code,
