@@ -10,16 +10,6 @@ function legacyAdminHash() {
   return /^\/admin\/(catalog|inventory)(\/[^/]+)?$/.test(path) ? `#${path}${window.location.search}` : '';
 }
 
-function legacyAdminHash() {
-  const path = window.location.pathname.replace(/\/$/, '');
-  return /^\/admin\/(catalog|inventory)(\/[^/]+)?$/.test(path) ? `#${path}${window.location.search}` : '';
-}
-
-function legacyAdminHash() {
-  const path = window.location.pathname.replace(/\/$/, '');
-  return /^\/admin\/(catalog|inventory)(\/[^/]+)?$/.test(path) ? `#${path}${window.location.search}` : '';
-}
-
 // Chuyển trang bằng hash (#/...) giống các trang có sẵn (#/san-pham/..., #/gio-hang).
 //   #/dang-nhap  #/dang-ky  #/quen-mat-khau  #/ho-so  #/admin/...  → trang tài khoản / quản trị
 //   còn lại → cửa hàng (App)
