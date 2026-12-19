@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   getInventoryAlertSettings, getInventoryAlerts, processInventoryAlert, saveInventoryAlertSetting,
+  type InventoryAlert,
 } from '../../services/inventoryAlertApi';
 import { errorMessage } from '../../services/apiClient';
 import { hasPermission } from '../../services/session';
@@ -17,6 +18,74 @@ function readHashParam(key: string): string {
   return new URLSearchParams(query).get(key) ?? '';
 }
 
+function ThresholdDialog({
+  alert,
+  busy,
+  onClose,
+  onSave,
+}: {
+  alert: InventoryAlert;
+  busy: boolean;
+  onClose: () => void;
+  onSave: (value: number) => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [value, setValue] = useState(String(alert.threshold));
+  const [localError, setLocalError] = useState('');
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const raw = value.trim();
+    if (!/^\d+$/.test(raw) || Number(raw) > 10000) {
+      setLocalError('Ngưỡng cảnh báo phải là số nguyên từ 0 đến 10000.');
+      return;
+    }
+    setLocalError('');
+    onSave(Number(raw));
+  };
+
+  return (
+    <dialog ref={dialogRef} className="inv-dialog inv-dialog-sm" aria-labelledby="alert-threshold-dialog-title"
+      onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+      <div className="inv-dialog-head">
+        <h2 id="alert-threshold-dialog-title">Cấu hình ngưỡng cho <span className="inv-sku-code">{alert.sku}</span></h2>
+        <button type="button" className="inv-link-btn" disabled={busy} onClick={onClose}>Đóng</button>
+      </div>
+      <form onSubmit={submit}>
+        <div className="inv-dialog-body">
+          <dl className="inv-dl">
+            <dt>Sản phẩm</dt><dd><strong>{alert.productName}</strong></dd>
+            <dt>Tồn khả dụng</dt><dd><strong>{alert.tracked ? number(alert.available) : 'Chưa đủ dữ liệu'}</strong></dd>
+            <dt>Ngưỡng hiện tại</dt><dd><strong>{number(alert.threshold)}</strong></dd>
+          </dl>
+          <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 680 }}>
+            Số lượng khả dụng tối thiểu mới
+            <div className="inv-threshold-cell">
+              <input type="number" min={0} max={10000} step={1} required className="inv-threshold-input is-dirty"
+                value={value} onChange={e => setValue(e.target.value)} disabled={busy}/>
+              {PRESET_THRESHOLDS.map(preset => (
+                <button key={preset} type="button" className="inv-preset-btn" disabled={busy}
+                  onClick={() => setValue(String(preset))}>{preset}</button>
+              ))}
+            </div>
+          </label>
+          {localError && <Notice kind="error">{localError}</Notice>}
+        </div>
+        <div className="inv-dialog-foot">
+          <button type="button" className="inv-link-btn" disabled={busy} onClick={onClose}>Hủy</button>
+          <button type="submit" className="inv-link-btn inv-link-btn-primary" disabled={busy}>
+            {busy ? 'Đang lưu…' : 'Lưu ngưỡng'}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
 export function InventoryAlertsSection() {
   const user = useSessionUser();
   const canRead = hasPermission(user, 'inventory:alerts:read', 'inventory:alerts:manage');
@@ -26,6 +95,8 @@ export function InventoryAlertsSection() {
   const [query, setQuery] = useState(initialQuery);
   const [appliedQuery, setAppliedQuery] = useState(initialQuery);
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'processed'>('all');
+  const [settingsFilter, setSettingsFilter] = useState<'all' | 'low' | 'safe' | 'custom' | 'untracked'>('all');
+  const [editingAlert, setEditingAlert] = useState<InventoryAlert | null>(null);
   const [alertPage, setAlertPage] = useState(1);
   const [settingsPage, setSettingsPage] = useState(1);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -193,13 +264,20 @@ export function InventoryAlertsSection() {
                 {!alert.tracked
                   ? <span className="inv-status-pill inv-status-untracked">Chưa đủ dữ liệu</span>
                   : alert.status === 'processed'
-                    ? <span className="inv-status-pill inv-status-processed">Đã xử lý</span>
+                    ? <>
+                      <span className="inv-status-pill inv-status-processed">Đã xử lý</span>
+                      {alert.processedAt && <><br/><small className="adm-muted">{dateTime(alert.processedAt)}</small></>}
+                    </>
                     : isOut
                       ? <span className="inv-status-pill inv-status-critical">Hết hàng · Cần xử lý</span>
                       : <span className="inv-status-pill inv-status-open">Sắp hết · Cần xử lý</span>}
               </td>
               {(canManage || canAdjust) && <td>
                 <div className="inv-row-actions">
+                  {canManage && (
+                    <button type="button" className="inv-link-btn" disabled={savingSku === alert.sku}
+                      onClick={() => setEditingAlert(alert)}>Đặt ngưỡng</button>
+                  )}
                   {canAdjust && alert.tracked && alert.status === 'open' && (
                     <a className="inv-link-btn inv-link-btn-primary"
                       href={`#/admin/dieu-chinh-ton?sku=${encodeURIComponent(alert.sku)}&delta=${suggestedRestock}`}>
@@ -235,12 +313,32 @@ export function InventoryAlertsSection() {
         <h2>Ngưỡng tồn tối thiểu theo SKU <small>({number(settings.data?.pagination.total ?? 0)} SKU)</small></h2>
         <button className="adm-btn" onClick={settings.reload}>Làm mới</button>
       </div>
+      <div className="inv-pill-bar" role="group" aria-label="Lọc nhanh danh sách cấu hình ngưỡng">
+        {([
+          ['all', 'Tất cả trang này'],
+          ['low', 'Dưới ngưỡng'],
+          ['safe', 'An toàn'],
+          ['custom', 'Đã đặt ngưỡng riêng'],
+          ['untracked', 'Chưa theo dõi'],
+        ] as const).map(([key, label]) => (
+          <button key={key} type="button" className={`inv-pill${settingsFilter === key ? ' is-active' : ''}`}
+            onClick={() => setSettingsFilter(key)}>{label}</button>
+        ))}
+      </div>
       <LoadState loading={settings.loading} error={settings.error} reload={settings.reload}/>
-      {settings.data && !settings.loading && <>
-        {settings.data.settings.length ? <>
+      {settings.data && !settings.loading && (() => {
+        const visibleSettings = settings.data.settings.filter(setting => {
+          if (settingsFilter === 'low') return setting.tracked && setting.available < setting.minimumAvailable;
+          if (settingsFilter === 'safe') return setting.tracked && setting.available >= setting.minimumAvailable;
+          if (settingsFilter === 'custom') return setting.isCustom;
+          if (settingsFilter === 'untracked') return !setting.tracked;
+          return true;
+        });
+        return <>
+        {visibleSettings.length ? <>
           <div className="adm-scroll"><table className="adm-table" id="inventory-alert-settings-table"><thead><tr>
             <th>SKU</th><th>Sản phẩm</th><th className="num">Tồn khả dụng</th><th>Trạng thái tồn</th><th>Ngưỡng tối thiểu</th><th>Cập nhật lúc</th>{canManage && <th>Thao tác</th>}
-          </tr></thead><tbody>{settings.data.settings.map(setting => {
+          </tr></thead><tbody>{visibleSettings.map(setting => {
             const draftVal = drafts[setting.sku];
             const currentInput = draftVal ?? String(setting.minimumAvailable);
             const isDirty = draftVal !== undefined && draftVal !== String(setting.minimumAvailable);
@@ -306,7 +404,30 @@ export function InventoryAlertsSection() {
           </div>}
         </> : <Empty>Không tìm thấy sản phẩm/biến thể phù hợp.</Empty>}
         <p className="adm-note">Ngưỡng mặc định là 5 nếu chưa cấu hình riêng cho SKU. Nhấn Enter trong ô nhập hoặc chọn nút mức gợi ý (5 / 10 / 20) để lưu nhanh.</p>
-      </>}
+      </>;
+      })()}
     </section>
+
+    {editingAlert && (
+      <ThresholdDialog
+        alert={editingAlert}
+        busy={savingSku === editingAlert.sku}
+        onClose={() => setEditingAlert(null)}
+        onSave={async nextVal => {
+          setSavingSku(editingAlert.sku);
+          setFeedback(null);
+          try {
+            const saved = await saveInventoryAlertSetting(editingAlert.sku, nextVal);
+            setFeedback({ kind: 'success', message: `Đã lưu ngưỡng tối thiểu ${saved.minimumAvailable} cho SKU ${saved.sku}.` });
+            setEditingAlert(null);
+            refresh();
+          } catch (error) {
+            setFeedback({ kind: 'error', message: errorMessage(error) });
+          } finally {
+            setSavingSku('');
+          }
+        }}
+      />
+    )}
   </>;
 }
