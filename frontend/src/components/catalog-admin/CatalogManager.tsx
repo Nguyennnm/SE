@@ -207,25 +207,28 @@ export function CatalogManager<T extends AdminCatalogRecord>({ resource, noun, c
   return (
     <>
       {summary && (
-        <div className="ca-kpi-grid" aria-label={`Thống kê ${noun}`}>
-          <div className="ca-kpi ca-kpi-blue">
-            <span className="ca-kpi-label">Tổng {noun}</span>
+        <div className="adm-metric-strip" aria-label={`Thống kê ${noun}`}>
+          <div className="adm-metric-cell">
+            <span className="adm-metric-label"><i className="adm-metric-dot" />Tổng {noun}</span>
             <strong>{summary.total.toLocaleString('vi-VN')}</strong>
             <small>Toàn bộ trong hệ thống</small>
           </div>
-          <div className="ca-kpi ca-kpi-green">
-            <span className="ca-kpi-label">{statusLabels.active}</span>
+          <div className="adm-metric-cell">
+            <span className="adm-metric-label"><i className="adm-metric-dot dot-green" />{statusLabels.active}</span>
             <strong>{summary.active.toLocaleString('vi-VN')}</strong>
             <small>{activeRatio}% đang hoạt động</small>
           </div>
-          <div className="ca-kpi ca-kpi-slate">
-            <span className="ca-kpi-label">{statusLabels.inactive}</span>
+          <div className="adm-metric-cell">
+            <span className="adm-metric-label"><i className="adm-metric-dot dot-slate" />{statusLabels.inactive}</span>
             <strong>{summary.inactive.toLocaleString('vi-VN')}</strong>
             <small>{summary.inactive === 0 ? 'Tất cả đều hoạt động' : 'Ẩn khỏi tạo mới'}</small>
           </div>
           {fourthStat && (
-            <div className={`ca-kpi ca-kpi-${fourthStat.tone ?? 'amber'}`}>
-              <span className="ca-kpi-label">{fourthStat.label}</span>
+            <div className="adm-metric-cell">
+              <span className="adm-metric-label">
+                <i className={`adm-metric-dot dot-${fourthStat.tone ?? 'amber'}`} />
+                {fourthStat.label}
+              </span>
               <strong>{fourthStat.value}</strong>
               {fourthStat.hint && <small>{fourthStat.hint}</small>}
             </div>
@@ -244,29 +247,37 @@ export function CatalogManager<T extends AdminCatalogRecord>({ resource, noun, c
       )}
 
       <section className="ca-results" aria-labelledby="ca-results-title" aria-busy={loading}>
-        <div className="ca-results-heading">
-          <div className="ca-results-title">
-            <span className="ca-icon"><Icon name={resourceIcon} size={19} /></span>
-            <h2 id="ca-results-title">Danh sách {noun}</h2>
-            {pagination && !loading && !error && (
-              <span className="ca-total" title={`${pagination.total} kết quả`}>{pagination.total.toLocaleString('vi-VN')}</span>
-            )}
+        <div className="adm-index-tabs">
+          <div className="adm-tab-list" role="tablist" aria-label={`Trạng thái ${noun}`}>
+            <button type="button" role="tab" aria-selected={status === ''} className={`adm-tab${status === '' ? ' is-active' : ''}`}
+              onClick={() => { setStatus(''); setPage(1); }}>
+              Tất cả {summary && <span className="adm-tab-count">{summary.total.toLocaleString('vi-VN')}</span>}
+            </button>
+            <button type="button" role="tab" aria-selected={status === 'active'} className={`adm-tab${status === 'active' ? ' is-active' : ''}`}
+              onClick={() => { setStatus('active'); setPage(1); }}>
+              {statusLabels.active} {summary && <span className="adm-tab-count">{summary.active.toLocaleString('vi-VN')}</span>}
+            </button>
+            <button type="button" role="tab" aria-selected={status === 'inactive'} className={`adm-tab${status === 'inactive' ? ' is-active' : ''}`}
+              onClick={() => { setStatus('inactive'); setPage(1); }}>
+              {statusLabels.inactive} {summary && <span className="adm-tab-count">{summary.inactive.toLocaleString('vi-VN')}</span>}
+            </button>
           </div>
-          <div className="ca-head-actions">
+          <div className="adm-tab-actions">
+            <h2 id="ca-results-title" className="ca-visually-hidden">Danh sách {noun}</h2>
             <button type="button" className="ca-button" disabled={loading} onClick={() => setRevision(v => v + 1)} title="Làm mới dữ liệu">
-              <Icon name="return" size={15} /> Làm mới
+              <Icon name="return" size={14} /> Làm mới
             </button>
             <button type="button" className="ca-button" disabled={loading || !items.length} onClick={exportCsv}>
-              <Icon name="external" size={15} /> Tải CSV
+              <Icon name="external" size={14} /> Xuất CSV
             </button>
             <button type="button" className="ca-button ca-primary ca-add" disabled={loading || Boolean(error) || createDisabled}
-              onClick={() => open({ kind: 'edit' })}><Icon name="plus" size={17} /> Thêm {noun}</button>
+              onClick={() => open({ kind: 'edit' })}><Icon name="plus" size={15} /> Thêm {noun}</button>
           </div>
         </div>
 
         <div className="ca-toolbar">
           <form role="search" onSubmit={event => { event.preventDefault(); setQuery(keyword.trim()); setPage(1); }}>
-            <label className="ca-search-field"><Icon name="search" size={17} />
+            <label className="ca-search-field"><Icon name="search" size={15} />
               <span className="ca-visually-hidden">Tìm theo tên hoặc mã</span>
               <input id="ca-search" type="search" placeholder={`Tìm ${noun} theo tên hoặc mã…`} value={keyword}
                 maxLength={200} onChange={event => {
@@ -277,12 +288,6 @@ export function CatalogManager<T extends AdminCatalogRecord>({ resource, noun, c
             </label>
             <button type="submit" className="ca-button">Tìm</button>
           </form>
-          <label className="ca-visually-hidden" htmlFor="ca-filter-status">Trạng thái</label>
-          <select id="ca-filter-status" value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}>
-            <option value="">Mọi trạng thái</option>
-            <option value="active">{statusLabels.active}</option>
-            <option value="inactive">{statusLabels.inactive}</option>
-          </select>
           <div className="ca-extra-filters" onChange={() => setPage(1)}>{filterControls}</div>
           {hasFilters && (
             <button type="button" className="ca-text-button ca-clear-filters" onClick={clearAllFilters}>
