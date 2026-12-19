@@ -16,7 +16,16 @@ interface ProductChanges extends CatalogChanges {
 const fields = `r.id::text AS id, r.slug AS code, r.model_name AS name,
   r.description, r.is_active, r.category_id::text, c.name AS category_name,
   r.brand_id::text, b.name AS brand_name, r.specifications, r.official_source_url,
-  EXISTS (SELECT 1 FROM public.product_variants v WHERE v.product_id = r.id AND v.is_active) AS has_active_variant`;
+  EXISTS (SELECT 1 FROM public.product_variants v WHERE v.product_id = r.id AND v.is_active) AS has_active_variant,
+  (SELECT COUNT(*)::int FROM public.product_variants v WHERE v.product_id = r.id) AS variant_count,
+  (SELECT COUNT(*)::int FROM public.product_variants v WHERE v.product_id = r.id AND v.is_active) AS active_variant_count,
+  (SELECT MIN(v.selling_price_vnd)::bigint FROM public.product_variants v WHERE v.product_id = r.id AND v.is_active AND v.selling_price_vnd IS NOT NULL) AS min_price,
+  (SELECT MAX(v.selling_price_vnd)::bigint FROM public.product_variants v WHERE v.product_id = r.id AND v.is_active AND v.selling_price_vnd IS NOT NULL) AS max_price,
+  (SELECT COALESCE(SUM(GREATEST(COALESCE(i.quantity_on_hand, 0) - COALESCE(i.quantity_reserved, 0), 0)), 0)::int
+     FROM public.product_variants v
+     LEFT JOIN public.inventory_items i ON i.variant_id = v.id
+     WHERE v.product_id = r.id AND v.is_active) AS total_stock,
+  (SELECT img.image_url FROM public.product_images img WHERE img.product_id = r.id ORDER BY img.display_order NULLS LAST, img.id ASC LIMIT 1) AS image_url`;
 const source = `FROM public.products r
   JOIN public.categories c ON c.id = r.category_id
   JOIN public.brands b ON b.id = r.brand_id`;
@@ -117,8 +126,27 @@ export const productAdmin: CatalogRegistration[] = [(router, db) => {
         criteria.where.push(`r.${field} = ${criteria.param(catalogId(req.query[field], field, true))}`);
       }
     }
-    const { items, pagination } = await catalogPage(db, `SELECT ${fields}, r.id AS sort_id ${source}`, criteria, filters.page);
-    res.json(successResponse(items, undefined, pagination));
+    const [{ items, pagination }, summaryResult] = await Promise.all([
+      catalogPage(db, `SELECT ${fields}, r.id AS sort_id ${source}`, criteria, filters.page),
+      db.query<{ total: number; active: number; inactive: number; without_active_variant: number }>(
+        `SELECT COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE r.is_active)::int AS active,
+                COUNT(*) FILTER (WHERE NOT r.is_active)::int AS inactive,
+                COUNT(*) FILTER (WHERE r.is_active AND NOT EXISTS (
+                  SELECT 1 FROM public.product_variants v WHERE v.product_id = r.id AND v.is_active
+                ))::int AS without_active_variant
+         FROM public.products r`),
+    ]);
+    const row = summaryResult.rows[0];
+    res.json({
+      ...successResponse(items, undefined, pagination),
+      summary: {
+        total: Number(row?.total ?? 0),
+        active: Number(row?.active ?? 0),
+        inactive: Number(row?.inactive ?? 0),
+        withoutActiveVariant: Number(row?.without_active_variant ?? 0),
+      },
+    });
   });
 
   router.get('/products/:id', async (req, res) => {

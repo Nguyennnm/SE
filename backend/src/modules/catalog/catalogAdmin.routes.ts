@@ -37,8 +37,8 @@ export function registerTaxonomy(resource: 'categories' | 'brands', limits: { co
     const path = `/${resource}`;
     const single = `${path}/:id`;
     router.get(path, async (req, res) => {
-      const { items, pagination } = await service.list(catalogFilters(req.query));
-      res.json(successResponse(items, undefined, pagination));
+      const { items, pagination, summary } = await service.list(catalogFilters(req.query));
+      res.json({ ...successResponse(items, undefined, pagination), summary });
     });
     router.get(single, async (req, res) => {
       res.json(successResponse(await service.get(catalogId(req.params.id, 'id', true))));
