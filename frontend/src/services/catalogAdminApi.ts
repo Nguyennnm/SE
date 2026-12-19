@@ -7,11 +7,21 @@ export interface AdminCatalogRecord {
   name: string;
   description: string | null;
   is_active: boolean;
+  product_count?: number;
+  active_product_count?: number;
+}
+
+export interface AdminCatalogSummary {
+  total: number;
+  active: number;
+  inactive: number;
+  linkedProducts?: number;
+  withoutActiveVariant?: number;
 }
 
 export type AdminCatalogInput = Record<string, unknown>;
 
-interface AdminEnvelope<T> { data: T; pagination?: Pagination }
+interface AdminEnvelope<T> { data: T; pagination?: Pagination; summary?: AdminCatalogSummary }
 const api = '/admin/catalog';
 
 export async function listAdminCatalog<T extends AdminCatalogRecord>(
@@ -21,7 +31,7 @@ export async function listAdminCatalog<T extends AdminCatalogRecord>(
     signal, credentials: 'include',
   });
   if (!data.pagination) throw new Error('Không nhận được thông tin phân trang.');
-  return { items: data.data, pagination: data.pagination };
+  return { items: data.data, pagination: data.pagination, summary: data.summary };
 }
 
 export async function saveAdminCatalog(resource: string, changes: AdminCatalogInput, id?: string) {
