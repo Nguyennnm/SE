@@ -1,0 +1,3 @@
+.price-range-control .price-values { font-variant-numeric: tabular-nums; gap: 5px; }
+.price-range-control .price-bound { display: grid; gap: 4px; margin-bottom: 7px; color: #52657e; font-size: 11px; }
+.price-range-control .price-bound .price-slider { margin: 4px 0 9px; }

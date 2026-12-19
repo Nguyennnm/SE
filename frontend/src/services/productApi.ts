@@ -45,7 +45,7 @@ export interface FacetGroup {
   key: SpecKey; label: string; options: { value: string; label: string; count: number }[];
   coverage?: { totalProducts: number; knownProducts: number; missingProducts: number; partialProducts: number; totalVariants: number; missingVariants: number };
 }
-export interface SearchParams extends SpecSelection { q: string; category: string; brands: string[]; maxPrice?: number; inStock: boolean; sort: string; page: number; limit: number; ids?: string[] }
+export interface SearchParams extends SpecSelection { q: string; category: string; brands: string[]; minPrice?: number; maxPrice?: number; inStock: boolean; sort: string; page: number; limit: number; ids?: string[] }
 interface Envelope<T> { success: boolean; data: T; pagination?: Pagination }
 
 function adaptProduct(p: ApiProduct, preferredSku?: string): Product {
@@ -88,6 +88,7 @@ export function searchQuery(params: SearchParams) {
   const query = new URLSearchParams({ q: params.q, groupBy: 'variant', sort: params.sort, page: String(params.page), limit: String(params.limit) });
   if (params.category !== 'Tất cả') query.set('category', params.category);
   if (params.brands.length) query.set('brand', params.brands.join(','));
+  if (params.minPrice !== undefined) query.set('minPrice', String(params.minPrice));
   if (params.maxPrice !== undefined) query.set('maxPrice', String(params.maxPrice));
   if (params.inStock) query.set('inStock', 'true');
   if (params.ids) query.set('ids', params.ids.join(','));
