@@ -265,7 +265,11 @@ export function InventoryReportSection() {
                 {(canViewHistory || canAdjust || canAlerts) && <td>
                   <div className="inv-row-actions">
                     {canViewHistory && <button type="button" className="inv-link-btn" onClick={() => setHistorySku(r.sku)}>Biến động</button>}
-                    {canAdjust && <a className="inv-link-btn" href={`#/admin/dieu-chinh-ton?sku=${encodeURIComponent(r.sku)}`}>Điều chỉnh</a>}
+                    {canAdjust && (
+                      r.tracked
+                        ? <a className="inv-link-btn" href={`#/admin/dieu-chinh-ton?sku=${encodeURIComponent(r.sku)}`}>Điều chỉnh</a>
+                        : <button type="button" className="inv-link-btn" disabled title="SKU chưa có dữ liệu tồn để điều chỉnh">Điều chỉnh</button>
+                    )}
                     {canAlerts && <a className="inv-link-btn" href={`#/admin/canh-bao-kho?q=${encodeURIComponent(r.sku)}`}>Ngưỡng</a>}
                   </div>
                 </td>}
