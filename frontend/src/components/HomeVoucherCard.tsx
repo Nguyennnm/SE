@@ -85,6 +85,7 @@ export function HomeVoucherCard({ promotion, onCopied }: Props) {
 
       {countdown.text && (
         <div className="home-voucher-timer" aria-label="Thời gian còn lại của mã khuyến mãi">
+          {!countdown.expired && <i className="live-dot" aria-hidden="true" />}
           <Icon name="clock" size={13} />
           <span>{countdown.expired ? countdown.text : `Còn ${countdown.text}`}</span>
         </div>

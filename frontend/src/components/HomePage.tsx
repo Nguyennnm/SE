@@ -52,11 +52,16 @@ function HomeCampaign({ categories, promotion, onBrowse }: { categories: Categor
   }, [paused, hovered, focused]);
   function changeSlide(next: number) { setIndex((next + campaigns.length) % campaigns.length); setPaused(true); }
   const campaign = campaigns[index];
+  const autoRunning = !paused && !hovered && !focused;
   return <section className={`home-hero home-hero-${campaign.theme}`} aria-label="Bộ sưu tập nổi bật" aria-roledescription="carousel"
     onPointerEnter={event => { if (event.pointerType === 'mouse') setHovered(true); }} onPointerLeave={() => setHovered(false)}
     onFocus={() => setFocused(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}>
-    <img className="home-hero-image" src={campaign.image} alt="" fetchPriority="high" />
-    <div className="home-hero-copy">
+    <img key={campaign.image} className="home-hero-image" src={campaign.image} alt="" fetchPriority="high" />
+    <div key={index} className="home-hero-copy">
+      <span className="home-hero-pill">
+        <i className="live-dot" aria-hidden="true" />
+        {index === 0 && promotion ? 'ƯU ĐÃI ĐANG DIỄN RA' : 'BỘ SƯU TẬP NỔI BẬT'}
+      </span>
       <h1>{campaign.heading}<span>{index === 0 && promotion ? promotionLabel(promotion) : campaign.highlight}</span></h1>
       <p>{index === 0 && promotion ? `Đơn hàng từ ${money(promotion.minimumSubtotal)} · Mã ${promotion.code}` : campaign.description}</p>
       <button type="button" className="home-hero-action" onClick={() => onBrowse(categories.find(category => category.code === campaign.categoryCode))}>{campaign.action} <Icon name="arrow" size={17} /></button>
@@ -67,6 +72,7 @@ function HomeCampaign({ categories, promotion, onBrowse }: { categories: Categor
       <button type="button" aria-label="Banner tiếp theo" onClick={() => changeSlide(index + 1)}><Icon name="chevron" size={16} /></button>
       <button type="button" aria-label={paused ? 'Phát banner' : 'Tạm dừng banner'} onClick={() => setPaused(previous => !previous)}><span aria-hidden="true">{paused ? '▶' : 'Ⅱ'}</span></button>
     </div>
+    {autoRunning && <span key={`bar-${index}`} className="home-hero-progress" aria-hidden="true" />}
   </section>;
 }
 
@@ -240,6 +246,7 @@ export function HomePage({ categories, categorySource, priceCeiling, recentlyVie
   const featuredPromotion = promotions[0];
   const phone = categories.find(category => category.code === 'phone');
   const laptop = categories.find(category => category.code === 'laptop');
+  const tablet = categories.find(category => category.code === 'tablet');
   const shelfCategories = categories.slice(0, 4);
   const featuredAlternatives: Product[] = [];
   for (let position = 0; position < 5; position++) {
@@ -275,6 +282,32 @@ export function HomePage({ categories, categorySource, priceCeiling, recentlyVie
         </button>
       </div>
     </div>
+
+    <section className="home-promo-strip" aria-label="Chương trình nổi bật">
+      <button type="button" className="home-promo-tile tile-blue" onClick={() => actions.onBrowse(laptop)}>
+        <span className="home-promo-icon"><Icon name="laptop" size={20} /></span>
+        <span><strong>Laptop Hiệu Năng</strong><small>Học tập · Văn phòng · Gaming</small></span>
+        <Icon name="arrow" size={15} />
+      </button>
+      <button type="button" className="home-promo-tile tile-orange" onClick={() => actions.onBrowse(phone)}>
+        <span className="home-promo-icon"><Icon name="phone" size={20} /></span>
+        <span><strong>Điện Thoại Mới</strong><small>Chính hãng · Đủ phiên bản</small></span>
+        <Icon name="arrow" size={15} />
+      </button>
+      <button type="button" className="home-promo-tile tile-indigo" onClick={() => actions.onBrowse(tablet)}>
+        <span className="home-promo-icon"><Icon name="tablet" size={20} /></span>
+        <span><strong>Máy Tính Bảng</strong><small>Gọn nhẹ · Màn hình sắc nét</small></span>
+        <Icon name="arrow" size={15} />
+      </button>
+      <a className="home-promo-tile tile-red" href="#/khuyen-mai">
+        <span className="home-promo-icon"><Icon name="tag" size={20} /></span>
+        <span>
+          <strong>{featuredPromotion ? promotionLabel(featuredPromotion) : 'Săn Ưu Đãi Hot'}</strong>
+          <small>{featuredPromotion ? `Nhập mã ${featuredPromotion.code}` : 'Khuyến mãi đang mở'}</small>
+        </span>
+        <span className="home-promo-badge"><i className="live-dot" aria-hidden="true" />HOT</span>
+      </a>
+    </section>
 
     <section className="home-quick" aria-label="Mua sắm nhanh">
       <h2>Mua sắm nhanh</h2>
