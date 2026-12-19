@@ -346,32 +346,32 @@ export function InventoryAdjustmentsSection() {
     <div className="inv-workflow-bar" aria-label="Quy trình và phân quyền điều chỉnh tồn kho">
       <div className={`inv-step${canRequest ? ' has-role' : ''}`}>
         <span className="inv-step-num">1</span>
-        <div>
-          <strong>Tạo yêu cầu điều chỉnh</strong>
-          <small>Khai báo SKU, số lượng tăng/giảm (hoặc số tồn kiểm kê thực tế), lý do và căn cứ. Chưa làm đổi tồn kho.</small>
-          <span className={`inv-step-perm ${canRequest ? 'granted' : 'denied'}`}>
-            {canRequest ? 'Tài khoản có quyền tạo' : 'Chỉ xem'}
-          </span>
+        <div className="inv-step-body">
+          <div className="inv-step-top">
+            <strong>Tạo yêu cầu</strong>
+            <span className={`inv-step-perm ${canRequest ? 'granted' : 'denied'}`}>{canRequest ? 'Có quyền' : 'Chỉ xem'}</span>
+          </div>
+          <small>Khai báo SKU, số lượng &amp; căn cứ. Chưa đổi tồn kho.</small>
         </div>
       </div>
       <div className={`inv-step${canApprove ? ' has-role' : ''}`}>
         <span className="inv-step-num">2</span>
-        <div>
-          <strong>Quản lý phê duyệt (4-eyes)</strong>
-          <small>Kiểm soát chéo độc lập: người tạo yêu cầu không được tự phê duyệt yêu cầu của mình.</small>
-          <span className={`inv-step-perm ${canApprove ? 'granted' : 'denied'}`}>
-            {canApprove ? 'Tài khoản có quyền duyệt' : 'Không có quyền duyệt'}
-          </span>
+        <div className="inv-step-body">
+          <div className="inv-step-top">
+            <strong>Phê duyệt (4-eyes)</strong>
+            <span className={`inv-step-perm ${canApprove ? 'granted' : 'denied'}`}>{canApprove ? 'Có quyền' : 'Chưa cấp'}</span>
+          </div>
+          <small>Quản lý kiểm tra độc lập, không tự duyệt phiếu của mình.</small>
         </div>
       </div>
       <div className={`inv-step${canApply ? ' has-role' : ''}`}>
         <span className="inv-step-num">3</span>
-        <div>
-          <strong>Áp dụng vào tồn kho</strong>
-          <small>Cập nhật tồn thực tế trong transaction, đảm bảo không thấp hơn hàng đang giữ chỗ.</small>
-          <span className={`inv-step-perm ${canApply ? 'granted' : 'denied'}`}>
-            {canApply ? 'Tài khoản có quyền áp dụng' : 'Không có quyền áp dụng'}
-          </span>
+        <div className="inv-step-body">
+          <div className="inv-step-top">
+            <strong>Áp dụng vào kho</strong>
+            <span className={`inv-step-perm ${canApply ? 'granted' : 'denied'}`}>{canApply ? 'Có quyền' : 'Chưa cấp'}</span>
+          </div>
+          <small>Cập nhật tồn thực tế &amp; ghi lịch sử biến động.</small>
         </div>
       </div>
     </div>
@@ -413,6 +413,7 @@ export function InventoryAdjustmentsSection() {
         )}
       </div>
       <p className="adm-note">Tìm nhanh theo SKU hoặc tên sản phẩm, chọn nhập trực tiếp mức thay đổi (+/−) hoặc nhập số lượng thực tế đã kiểm kê.</p>
+      <div className="inv-form-wrap">
       <form className="inv-adjust-form" noValidate onSubmit={submitRequest}>
         {browseOpen && canLookupStock && (
           <div className="inv-browse-drawer">
@@ -556,6 +557,7 @@ export function InventoryAdjustmentsSection() {
           </button>
         </div>
       </form>
+      </div>
     </section>}
 
     <section className="adm-panel">
