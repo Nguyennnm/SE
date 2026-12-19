@@ -2,7 +2,9 @@ import type { Product } from '../services/productApi';
 import { Icon } from './Icon';
 import { ProductImage } from './ProductImage';
 
-export function ProductCard({ product: p, saved, onSave, onDetail }: { product: Product; saved: boolean; onSave: () => void; onDetail: () => void }) {
+export function ProductCard({ product: p, saved, onSave, onDetail, onCompare, compared = false }: {
+  product: Product; saved: boolean; onSave: () => void; onDetail: () => void; onCompare?: () => void; compared?: boolean;
+}) {
   const money = (n: number) => new Intl.NumberFormat('vi-VN').format(n) + '₫';
   return <article className="product">
     <div className="product-visual">
@@ -19,6 +21,9 @@ export function ProductCard({ product: p, saved, onSave, onDetail }: { product: 
       <p className="product-specs">{[p.processor, p.ram ? `${p.ram}GB` : '', p.storage].filter(Boolean).join(' · ')}</p>
       <div className="rating">{p.rating != null && <span>★</span>}<b>{p.rating == null ? 'Chưa có đánh giá' : p.rating.toFixed(1)}</b>{p.reviews != null && <span className="review-count">({p.reviews} đánh giá)</span>}</div>
       <div className="product-price"><strong>{p.price == null ? 'Chưa có giá' : money(p.price)}</strong>{p.originalPrice != null && p.price != null && p.originalPrice > p.price && <del>{money(p.originalPrice)}</del>}</div>
+      {p.selectedSku && onCompare && <button type="button" className="compare-choice" aria-pressed={compared} onClick={onCompare}>
+        <Icon name={compared ? 'check' : 'plus'} size={13} />So sánh
+      </button>}
       <div className="product-bottom"><span>{(p.variantCount ?? p.variants.length) > 1 ? `Xem ${p.variantCount ?? p.variants.length} phiên bản` : 'Xem chi tiết'}</span><button aria-label={`Xem chi tiết ${p.variantName ?? p.name}`} onClick={onDetail}><Icon name="arrow" size={17}/></button></div>
     </div>
   </article>;

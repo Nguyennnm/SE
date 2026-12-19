@@ -235,7 +235,8 @@ async function lockSellableVariant(client: PoolClient, sku: string): Promise<Sel
   return sellable;
 }
 
-async function inTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+async function inTransaction<T>(work: (client: PoolClient) => Promise<T>, transaction?: PoolClient): Promise<T> {
+  if (transaction) return work(transaction);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -268,7 +269,7 @@ export class CartService {
     }
   }
 
-  async addItem(owner: CartOwner, sku: string, quantity: number): Promise<Cart> {
+  async addItem(owner: CartOwner, sku: string, quantity: number, transaction?: PoolClient): Promise<Cart> {
     requireDatabase();
     return inTransaction(async client => {
       const cartId = await getOrCreateCartId(client, owner);
@@ -293,10 +294,10 @@ export class CartService {
       await clearIneligibleCoupon(client, cartId);
       await client.query('UPDATE shopping_carts SET updated_at = NOW() WHERE id = $1', [cartId]);
       return readCart(client, cartId, owner);
-    });
+    }, transaction);
   }
 
-  async updateQuantity(owner: CartOwner, sku: string, quantity: number): Promise<Cart> {
+  async updateQuantity(owner: CartOwner, sku: string, quantity: number, transaction?: PoolClient): Promise<Cart> {
     requireDatabase();
     return inTransaction(async client => {
       const cartId = await findCartId(client, owner);
@@ -314,10 +315,10 @@ export class CartService {
       await clearIneligibleCoupon(client, cartId);
       await client.query('UPDATE shopping_carts SET updated_at = NOW() WHERE id = $1', [cartId]);
       return readCart(client, cartId, owner);
-    });
+    }, transaction);
   }
 
-  async removeItem(owner: CartOwner, sku: string): Promise<Cart> {
+  async removeItem(owner: CartOwner, sku: string, transaction?: PoolClient): Promise<Cart> {
     requireDatabase();
     return inTransaction(async client => {
       const cartId = await findCartId(client, owner);
@@ -330,7 +331,7 @@ export class CartService {
       await clearIneligibleCoupon(client, cartId);
       await client.query('UPDATE shopping_carts SET updated_at = NOW() WHERE id = $1', [cartId]);
       return readCart(client, cartId, owner);
-    });
+    }, transaction);
   }
 
   async clearCart(owner: CartOwner): Promise<Cart> {
@@ -345,7 +346,7 @@ export class CartService {
     });
   }
 
-  async applyCoupon(owner: CartOwner, code: string): Promise<Cart> {
+  async applyCoupon(owner: CartOwner, code: string, transaction?: PoolClient): Promise<Cart> {
     requireDatabase();
     return inTransaction(async client => {
       const cartId = await findCartId(client, owner);
@@ -359,7 +360,7 @@ export class CartService {
         [cartId, code]
       );
       return readCart(client, cartId, owner);
-    });
+    }, transaction);
   }
 
   async removeCoupon(owner: CartOwner): Promise<Cart> {

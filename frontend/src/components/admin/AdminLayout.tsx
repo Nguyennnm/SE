@@ -11,6 +11,7 @@ import { InventoryAdjustmentsSection } from './InventoryAdjustmentsSection';
 import { CustomersSection } from './CustomersSection';
 import { StaffSection } from './StaffSection';
 import { RolesSection } from './RolesSection';
+import { RagAdminSection } from './RagAdminSection';
 import type { AdminFeature } from './AdminFeature';
 import { catalogFeatures } from './catalogFeatures';
 import { inventoryFeatures } from './inventoryFeatures';
@@ -30,6 +31,7 @@ const sections: AdminFeature[] = [
   { path: 'khach-hang', label: 'Khách hàng', title: 'Hồ sơ khách hàng', uc: 'UC44–UC45', permissions: ['customers:read'], Content: CustomersSection },
   { path: 'tai-khoan', label: 'Tài khoản nhân viên', title: 'Quản lý tài khoản nhân viên', uc: 'UC08', permissions: ['users:manage'], Content: StaffSection },
   { path: 'vai-tro', label: 'Vai trò & quyền', title: 'Quản lý vai trò và quyền hạn', uc: 'UC07', permissions: ['roles:manage'], Content: RolesSection },
+  { path: 'kien-thuc-ai', label: 'Nguồn kiến thức AI', title: 'Quản lý nguồn kiến thức AI', uc: 'UC56', permissions: ['ai:manage'], Content: RagAdminSection },
   ...catalogFeatures,
   ...inventoryFeatures,
 ];
@@ -39,6 +41,7 @@ const navigation = [
   { label: 'Kho hàng', paths: inventoryFeatures.map(section => section.path) },
   { label: 'Báo cáo', paths: ['tong-quan', 'doanh-thu', 'san-pham', 'ton-kho', 'trang-thai-don'] },
   { label: 'Tài khoản', paths: ['khach-hang', 'tai-khoan', 'vai-tro'] },
+  { label: 'Trợ lý AI', paths: ['kien-thuc-ai'] },
 ];
 
 const pageDisplay: Record<string, { icon: string; description?: string }> = {

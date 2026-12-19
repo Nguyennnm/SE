@@ -10,12 +10,18 @@ const interactionSchema = z.object({
 
 const outputContentSchema = z.array(z.object({ type: z.string(), text: z.string().optional() }));
 
-async function generateWithModel(model: string, instructions: string, input: string): Promise<string> {
+async function generateWithModel(
+  model: string,
+  instructions: string,
+  input: string,
+  schema?: Record<string, unknown>,
+): Promise<string> {
   const response = await postToGemini('/interactions', {
     model,
     system_instruction: instructions,
     input,
     store: false,
+    ...(schema && { response_format: { type: 'text', mime_type: 'application/json', schema } }),
     generation_config: {
       max_output_tokens: env.AI_MAX_OUTPUT_TOKENS,
       thinking_level: 'low',
@@ -44,6 +50,32 @@ async function generateWithModel(model: string, instructions: string, input: str
 }
 
 export async function generateAnswer(instructions: string, input: string): Promise<string> {
+  return generate(instructions, input, text => text);
+}
+
+export async function generateStructuredAnswer<T extends z.ZodType>(
+  validator: T,
+  instructions: string,
+  input: string,
+): Promise<z.output<T>> {
+  const { $schema, ...schema } = z.toJSONSchema(validator);
+  return generate(instructions, input, text => {
+    try {
+      return validator.parse(JSON.parse(text));
+    } catch {
+      throw new InvalidStructuredOutputError('Gemini response did not match the requested JSON schema');
+    }
+  }, schema);
+}
+
+class InvalidStructuredOutputError extends Error {}
+
+async function generate<T>(
+  instructions: string,
+  input: string,
+  parse: (text: string) => T,
+  schema?: Record<string, unknown>,
+): Promise<T> {
   const primaryModel = env.AI_CHAT_MODEL;
   const lastModel = env.AI_CHAT_FALLBACK_MODEL || primaryModel;
   const models = lastModel === primaryModel ? [primaryModel] : [primaryModel, lastModel];
@@ -53,8 +85,12 @@ export async function generateAnswer(instructions: string, input: string): Promi
     let retries = 0;
     while (true) {
       try {
-        return await generateWithModel(model, instructions, input);
+        return parse(await generateWithModel(model, instructions, input, schema));
       } catch (error) {
+        if (error instanceof InvalidStructuredOutputError) {
+          failures.push(new Error(`${model}: ${error.message}`));
+          break;
+        }
         if (!(error instanceof GeminiRequestError)) throw error;
 
         const failure = new Error(`${model}: ${error.message}`, { cause: error });

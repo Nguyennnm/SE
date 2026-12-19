@@ -12,10 +12,11 @@ interface RequestOptions {
   body?: unknown;
   signal?: AbortSignal;
   credentials?: RequestCredentials;
+  timeoutMs?: number;
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<{ data: T }> {
-  const timeout = AbortSignal.timeout(15000);
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 15000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   const token = getAuthToken();
   let response: Response;
@@ -40,7 +41,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<{
   if (!response.ok || data.success === false) {
     const code = data.error?.code ?? '';
     // Phiên hết hạn / bị thu hồi (đăng xuất nơi khác, tài khoản bị khóa) → xóa phiên trên trình duyệt.
-    if (response.status === 401 && token && code === 'AUTH_SESSION_EXPIRED') clearSession();
+    if (response.status === 401 && token && token === getAuthToken() && code === 'AUTH_SESSION_EXPIRED') clearSession();
     throw new ApiError(data.error?.message || 'Không tải được dữ liệu. Vui lòng thử lại.', response.status, code, data.error?.field, data.error?.details);
   }
   return { data: data as T };

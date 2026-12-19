@@ -11,7 +11,14 @@ const catalogSourceKey = 'product_catalog';
 const catalogLockKey = 'ai-advisor:index:product_catalog';
 const vectorDimensions = 1536;
 
-type CatalogDocument = ReturnType<typeof buildDocument>;
+export type IndexDocument = Omit<ReturnType<typeof buildDocument>, 'documentType' | 'variantId' | 'metadata'> & {
+  documentType: string;
+  variantId: number | null;
+  metadata: Record<string, unknown>;
+};
+
+export type IndexProgress = { total: number; indexed: number; skipped: number };
+export type IndexObserver = (progress: IndexProgress, batch: IndexDocument[], failed: boolean) => Promise<void>;
 
 async function embedBatch(texts: string[]): Promise<number[][]> {
   const maxRetries = 2;
@@ -35,7 +42,7 @@ async function embedBatch(texts: string[]): Promise<number[][]> {
 async function upsertBatch(
   client: PoolClient,
   sourceId: number,
-  batch: CatalogDocument[],
+  batch: IndexDocument[],
   embeddingModel: string,
   vectors: number[][],
 ): Promise<void> {
@@ -75,7 +82,9 @@ async function upsertBatch(
   `, [sourceId, embeddingModel, JSON.stringify(entries)]);
 }
 
-export async function indexCatalog(limit?: number): Promise<{ total: number; indexed: number; skipped: number }> {
+export async function indexDocuments(
+  client: PoolClient, sourceId: number, documents: IndexDocument[], observer?: IndexObserver,
+): Promise<IndexProgress> {
   const batchSize = env.AI_EMBEDDING_BATCH_SIZE;
   if (!Number.isSafeInteger(batchSize) || batchSize < 1) {
     throw new Error('AI_EMBEDDING_BATCH_SIZE must be a positive integer');
@@ -84,6 +93,39 @@ export async function indexCatalog(limit?: number): Promise<{ total: number; ind
     throw new Error(`AI_EMBEDDING_DIMENSIONS must match rag_documents (${vectorDimensions})`);
   }
 
+  const embeddingModel = env.AI_EMBEDDING_MODEL;
+  const existingRows = await client.query<{ document_key: string; content_hash: string; embedding_model: string }>(`
+    SELECT document_key, content_hash, embedding_model
+    FROM public.rag_documents
+    WHERE source_id = $1 AND document_key = ANY($2::text[])
+  `, [sourceId, documents.map(document => document.documentKey)]);
+  const existing = new Map(existingRows.rows.map(row => [row.document_key, row]));
+  const pending = documents.filter(document => {
+    const previous = existing.get(document.documentKey);
+    return previous?.content_hash !== document.contentHash || previous.embedding_model !== embeddingModel;
+  });
+
+  let indexed = 0;
+  const skipped = documents.length - pending.length;
+  await observer?.({ total: documents.length, indexed, skipped }, [], false);
+  for (let offset = 0; offset < pending.length; offset += batchSize) {
+    const batch = pending.slice(offset, offset + batchSize);
+    try {
+      const vectors = await embedBatch(batch.map(document => document.content));
+      await upsertBatch(client, sourceId, batch, embeddingModel, vectors);
+      indexed += batch.length;
+    } catch (error) {
+      await observer?.({ total: documents.length, indexed, skipped }, batch, true);
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      throw new Error(`Indexing batch ${offset + 1}-${offset + batch.length} of ${pending.length} failed after saving ${indexed} documents. ${message}`, { cause: error });
+    }
+    await observer?.({ total: documents.length, indexed, skipped }, batch, false);
+  }
+
+  return { total: documents.length, indexed, skipped };
+}
+
+export async function indexCatalog(limit?: number, observer?: IndexObserver): Promise<IndexProgress> {
   const client = await pool.connect();
   let locked = false;
   let destroyClient = false;
@@ -103,37 +145,11 @@ export async function indexCatalog(limit?: number): Promise<{ total: number; ind
     if (sourceId === undefined) throw new Error('Active catalog knowledge source not found');
 
     const documents = (await extractCatalog(limit)).map(buildDocument);
-    const embeddingModel = env.AI_EMBEDDING_MODEL;
-    const existingRows = await client.query<{ document_key: string; content_hash: string; embedding_model: string }>(`
-      SELECT document_key, content_hash, embedding_model
-      FROM public.rag_documents
-      WHERE source_id = $1 AND document_key = ANY($2::text[])
-    `, [sourceId, documents.map(document => document.documentKey)]);
-    const existing = new Map(existingRows.rows.map(row => [row.document_key, row]));
-    const pending = documents.filter(document => {
-      const previous = existing.get(document.documentKey);
-      return previous?.content_hash !== document.contentHash || previous.embedding_model !== embeddingModel;
-    });
-
-    let indexed = 0;
-    const skipped = documents.length - pending.length;
-    for (let offset = 0; offset < pending.length; offset += batchSize) {
-      const batch = pending.slice(offset, offset + batchSize);
-      try {
-        const vectors = await embedBatch(batch.map(document => document.content));
-        await upsertBatch(client, sourceId, batch, embeddingModel, vectors);
-        indexed += batch.length;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Unknown error';
-        throw new Error(`Catalog batch ${offset + 1}-${offset + batch.length} of ${pending.length} failed after saving ${indexed} documents. ${message}`, { cause: error });
-      }
-    }
-
+    const progress = await indexDocuments(client, sourceId, documents, observer);
     if (limit === undefined) {
       await client.query('UPDATE public.rag_sources SET last_indexed_at = NOW() WHERE id = $1', [sourceId]);
     }
-
-    return { total: documents.length, indexed, skipped };
+    return progress;
   } finally {
     if (locked) {
       try {

@@ -2,6 +2,7 @@ import { isDatabaseConnected, query } from '../../config/database.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import { env } from '../../config/env.js';
 import { facetGroups, matchesSpecs, specKeys, type FacetRow } from './product.facets.js';
+import { appendVariantPriceAndStockFilters, availableStockSql } from './variant-filters.js';
 import {
   MOCK_TEST_PRODUCTS,
   type Product,
@@ -50,7 +51,7 @@ function requireMockMode(): void {
  */
 const searchCte = (conditions: string[]) => `
 WITH eligible_variants AS (
-  SELECT v.*, v.id AS variant_id, GREATEST(COALESCE(i.quantity_on_hand, 0) - COALESCE(i.quantity_reserved, 0), 0) AS available
+  SELECT v.*, v.id AS variant_id, ${availableStockSql} AS available
   FROM product_variants v
   LEFT JOIN inventory_items i ON i.variant_id = v.id
   WHERE ${conditions.join(' AND ')}
@@ -98,21 +99,15 @@ export class ProductService {
   ): Promise<ProductSearchResult> {
     const whereConditions: string[] = ['p.is_active = TRUE'];
     const values: any[] = [];
-    let paramIndex = 1;
     const variantConditions = ['v.is_active = TRUE'];
     if (specKeys.some(key => params[key]?.length)) {
       const rows = await this.getFacetRows(params.category);
       const ids = rows.filter(row => matchesSpecs(row, params)).map(row => row.id);
-      variantConditions.push(`v.id = ANY($${paramIndex++}::bigint[])`);
       values.push(ids);
+      variantConditions.push(`v.id = ANY($${values.length}::bigint[])`);
     }
-    for (const [key, operator] of [['minPrice', '>='], ['maxPrice', '<=']] as const) {
-      if (params[key] !== undefined) {
-        variantConditions.push(`v.selling_price_vnd ${operator} $${paramIndex++}`);
-        values.push(params[key]);
-      }
-    }
-    if (params.inStock) variantConditions.push('COALESCE(i.quantity_on_hand, 0) - COALESCE(i.quantity_reserved, 0) > 0');
+    appendVariantPriceAndStockFilters(params, variantConditions, values);
+    let paramIndex = values.length + 1;
     const cte = searchCte(variantConditions);
     const variantValues = [...values];
     const byVariant = params.groupBy === 'variant';

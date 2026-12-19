@@ -19,7 +19,7 @@ await Promise.all([
     'Giải thích RAM là gì trong một câu.',
   )),
   runCheck('Tavily results', async () => {
-    const results = await searchWeb('PostgreSQL official documentation');
+    const results = await searchWeb('NVIDIA CUDA GPU compute capability official documentation');
     if (results.length === 0) throw new Error('Tavily returned no results');
     return results.length;
   }),
