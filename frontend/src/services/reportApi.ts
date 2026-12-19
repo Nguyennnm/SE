@@ -65,6 +65,7 @@ export interface InventoryMovementSearch {
 }
 export interface InventoryMovementSearchResult {
   movements: InventoryMovement[];
+  summary?: { totalIn: number; totalOut: number; uniqueSkus: number };
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
 }
 export interface OrderStatusReport {
