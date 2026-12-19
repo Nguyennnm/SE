@@ -4,17 +4,28 @@ import {
 } from '../../services/inventoryAlertApi';
 import { errorMessage } from '../../services/apiClient';
 import { hasPermission } from '../../services/session';
-import { dateTime, Notice, useSessionUser } from '../account/ui';
+import { dateTime, downloadCsv, number, Notice, useSessionUser } from '../account/ui';
 import { Empty, LoadState, useLoad } from './shared';
+import './inventory-admin.css';
 
 const PAGE_SIZE = 20;
+const PRESET_THRESHOLDS = [5, 10, 20];
+
+function readHashParam(key: string): string {
+  if (typeof window === 'undefined') return '';
+  const query = window.location.hash.split('?')[1] ?? '';
+  return new URLSearchParams(query).get(key) ?? '';
+}
 
 export function InventoryAlertsSection() {
   const user = useSessionUser();
   const canRead = hasPermission(user, 'inventory:alerts:read', 'inventory:alerts:manage');
   const canManage = hasPermission(user, 'inventory:alerts:manage');
-  const [query, setQuery] = useState('');
-  const [appliedQuery, setAppliedQuery] = useState('');
+  const canAdjust = hasPermission(user, 'inventory:adjust:request');
+  const initialQuery = readHashParam('q');
+  const [query, setQuery] = useState(initialQuery);
+  const [appliedQuery, setAppliedQuery] = useState(initialQuery);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'processed'>('all');
   const [alertPage, setAlertPage] = useState(1);
   const [settingsPage, setSettingsPage] = useState(1);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -23,8 +34,8 @@ export function InventoryAlertsSection() {
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
 
   const alerts = useLoad(
-    () => getInventoryAlerts({ q: appliedQuery, page: alertPage, pageSize: PAGE_SIZE }),
-    [appliedQuery, alertPage]
+    () => getInventoryAlerts({ q: appliedQuery, status: statusFilter === 'all' ? undefined : statusFilter, page: alertPage, pageSize: PAGE_SIZE }),
+    [appliedQuery, statusFilter, alertPage]
   );
   const settings = useLoad(
     () => getInventoryAlertSettings({ q: appliedQuery, page: settingsPage, pageSize: PAGE_SIZE }),
@@ -35,7 +46,7 @@ export function InventoryAlertsSection() {
 
   const refresh = () => { alerts.reload(); settings.reload(); };
   const saveThreshold = async (sku: string, currentValue: number) => {
-    const raw = drafts[sku] ?? String(currentValue);
+    const raw = (drafts[sku] ?? String(currentValue)).trim();
     if (!/^\d+$/.test(raw) || Number(raw) > 10000) {
       setFeedback({ kind: 'error', message: 'Ngưỡng cảnh báo phải là số nguyên từ 0 đến 10000.' });
       return;
@@ -45,7 +56,7 @@ export function InventoryAlertsSection() {
     try {
       const saved = await saveInventoryAlertSetting(sku, Number(raw));
       setDrafts(current => { const next = { ...current }; delete next[sku]; return next; });
-      setFeedback({ kind: 'success', message: `Đã lưu ngưỡng ${saved.minimumAvailable} cho ${saved.sku}.` });
+      setFeedback({ kind: 'success', message: `Đã lưu ngưỡng tối thiểu ${saved.minimumAvailable} cho SKU ${saved.sku}.` });
       refresh();
     } catch (error) {
       setFeedback({ kind: 'error', message: errorMessage(error) });
@@ -67,6 +78,11 @@ export function InventoryAlertsSection() {
     }
   };
 
+  const summary = alerts.data?.summary;
+  const openCount = summary?.openCount ?? (alerts.data?.alerts.filter(a => a.status === 'open').length ?? 0);
+  const processedCount = summary?.processedCount ?? (alerts.data?.alerts.filter(a => a.status === 'processed').length ?? 0);
+  const outOfStockCount = summary?.outOfStockCount ?? (alerts.data?.alerts.filter(a => a.status === 'open' && a.tracked && a.available === 0).length ?? 0);
+
   return <>
     <form className="adm-filters" noValidate onSubmit={event => {
       event.preventDefault();
@@ -74,18 +90,71 @@ export function InventoryAlertsSection() {
       setAlertPage(1);
       setSettingsPage(1);
     }}>
-      <label>Tìm SKU / sản phẩm<input id="inventory-alert-query" value={query} maxLength={180}
-        onChange={event => setQuery(event.target.value)} placeholder="Nhập SKU hoặc tên sản phẩm"/></label>
+      <label className="adm-grow">Tìm SKU / sản phẩm<input id="inventory-alert-query" value={query} maxLength={180}
+        onChange={event => {
+          const next = event.target.value;
+          setQuery(next);
+          if (!next.trim() && appliedQuery) { setAppliedQuery(''); setAlertPage(1); setSettingsPage(1); }
+        }} placeholder="Nhập SKU hoặc tên sản phẩm…"/></label>
       <button className="adm-btn adm-btn-primary" id="inventory-alert-search">Tra cứu</button>
+      {appliedQuery && (
+        <button type="button" className="adm-btn" onClick={() => { setQuery(''); setAppliedQuery(''); setAlertPage(1); setSettingsPage(1); }}>Xóa lọc</button>
+      )}
     </form>
 
     {feedback && <Notice kind={feedback.kind}>{feedback.message}</Notice>}
 
+    {alerts.data && (
+      <div className="inv-kpi-grid">
+        <div className={`inv-kpi ${openCount > 0 ? 'inv-kpi-amber' : 'inv-kpi-green'}`}>
+          <span>Cảnh báo cần xử lý</span>
+          <b>{number(openCount)}</b>
+          <small>{openCount > 0 ? 'Tồn khả dụng dưới ngưỡng tối thiểu' : 'Không có cảnh báo đang mở'}</small>
+        </div>
+        <div className={`inv-kpi ${outOfStockCount > 0 ? 'inv-kpi-red' : 'inv-kpi-green'}`}>
+          <span>Hết hàng hoàn toàn (0 sp)</span>
+          <b>{number(outOfStockCount)}</b>
+          <small>Cần ưu tiên nhập bổ sung ngay</small>
+        </div>
+        <div className="inv-kpi inv-kpi-green">
+          <span>Đã đánh dấu xử lý</span>
+          <b>{number(processedCount)}</b>
+          <small>Đang chờ hàng về bổ sung</small>
+        </div>
+        <div className="inv-kpi inv-kpi-slate">
+          <span>Chưa có dữ liệu tồn</span>
+          <b>{number(alerts.data.untrackedCount)}</b>
+          <small>Chưa phát sinh cảnh báo tự động</small>
+        </div>
+      </div>
+    )}
+
     <section className="adm-panel">
       <div className="adm-panel-head">
         <h2>Cảnh báo cần bổ sung hàng</h2>
-        <button className="adm-btn" id="inventory-alert-refresh" onClick={refresh}>Làm mới</button>
+        <div className="inv-panel-actions">
+          <button className="adm-btn" id="inventory-alert-refresh" onClick={refresh}>Làm mới</button>
+          <button className="adm-btn" disabled={!alerts.data?.alerts.length} onClick={() => alerts.data && downloadCsv(
+            `canh-bao-ton-kho_trang-${alerts.data.pagination.page}.csv`,
+            ['SKU', 'Sản phẩm', 'Khả dụng', 'Ngưỡng', 'Thiếu tối thiểu', 'Phát hiện lúc', 'Trạng thái', 'Người xử lý'],
+            alerts.data.alerts.map(a => [a.sku, a.productName, a.tracked ? a.available : 'Chưa đủ dữ liệu', a.threshold, a.tracked ? Math.max(0, a.threshold - a.available) : '', dateTime(a.detectedAt), a.status === 'processed' ? 'Đã xử lý' : 'Cần xử lý', a.processedBy ?? ''])
+          )}>Tải CSV</button>
+        </div>
       </div>
+
+      <div className="inv-pill-bar" role="group" aria-label="Lọc trạng thái cảnh báo">
+        {([
+          ['all', 'Tất cả', openCount + processedCount],
+          ['open', 'Cần xử lý', openCount],
+          ['processed', 'Đã xử lý', processedCount],
+        ] as const).map(([key, label, count]) => (
+          <button key={key} type="button" className={`inv-pill${statusFilter === key ? ' is-active' : ''}`}
+            onClick={() => { setStatusFilter(key); setAlertPage(1); }}>
+            {label} <span className="inv-pill-badge">{number(count)}</span>
+          </button>
+        ))}
+      </div>
+
       <LoadState loading={alerts.loading} error={alerts.error} reload={alerts.reload}/>
       {alerts.data && !alerts.loading && <>
         {alerts.data.untrackedCount > 0 && <Notice kind="warning">
@@ -93,62 +162,150 @@ export function InventoryAlertsSection() {
         </Notice>}
         {alerts.data.alerts.length ? <>
           <div className="adm-scroll"><table className="adm-table" id="inventory-alert-table"><thead><tr>
-            <th>SKU</th><th>Sản phẩm</th><th>Khả dụng</th><th>Ngưỡng hiện tại</th><th>Phát hiện lúc</th><th>Dữ liệu tồn cập nhật</th><th>Trạng thái</th>{canManage && <th>Xử lý</th>}
-          </tr></thead><tbody>{alerts.data.alerts.map(alert => <tr key={alert.id}>
-            <td>{alert.sku}</td><td>{alert.productName}</td>
-            <td className="num">{alert.tracked ? alert.available : 'Chưa đủ dữ liệu'}</td>
-            <td className="num">{alert.threshold}</td><td>{dateTime(alert.detectedAt)}</td>
-            <td>{dateTime(alert.inventoryUpdatedAtAtDetection)}</td>
-            <td>{!alert.tracked ? 'Chưa đủ dữ liệu' : alert.status === 'processed' ? 'Đã xử lý' : 'Cần xử lý'}</td>
-            {canManage && <td>{alert.tracked && alert.status === 'open' && <button className="adm-btn" disabled={processingId === alert.id}
-              onClick={() => processAlert(alert.id, alert.sku)}>{processingId === alert.id ? 'Đang lưu…' : 'Đánh dấu đã xử lý'}</button>}</td>}
-          </tr>)}</tbody></table></div>
-          {alerts.data.pagination.totalPages > 1 && <div className="adm-panel-head">
-            <button className="adm-btn" disabled={alertPage <= 1 || alerts.loading}
-              onClick={() => setAlertPage(page => page - 1)}>Trang trước</button>
-            <span>Trang {alerts.data.pagination.page}/{alerts.data.pagination.totalPages}</span>
-            <button className="adm-btn" disabled={alertPage >= alerts.data.pagination.totalPages || alerts.loading}
-              onClick={() => setAlertPage(page => page + 1)}>Trang sau</button>
+            <th>SKU</th><th>Sản phẩm</th><th>Khả dụng / Ngưỡng</th><th>Mức thiếu</th>
+            <th>Phát hiện lúc</th><th>Cập nhật tồn</th><th>Trạng thái</th>
+            {(canManage || canAdjust) && <th>Thao tác</th>}
+          </tr></thead><tbody>{alerts.data.alerts.map(alert => {
+            const isOut = alert.tracked && alert.available <= 0;
+            const shortfall = alert.tracked ? Math.max(0, alert.threshold - alert.available) : 0;
+            const suggestedRestock = Math.max(1, alert.threshold * 2 - alert.available);
+            const pct = !alert.tracked || alert.threshold <= 0 ? 0 : Math.min(100, Math.round((alert.available / alert.threshold) * 100));
+            return <tr key={alert.id} className={isOut ? 'lv-out' : alert.status === 'open' ? 'lv-low' : undefined}>
+              <td><span className="inv-sku-code">{alert.sku}</span></td>
+              <td><strong>{alert.productName}</strong>{alert.processedBy && <><br/><small className="adm-muted">Xử lý bởi: {alert.processedBy}</small></>}</td>
+              <td>
+                <div className={`inv-health ${!alert.tracked ? 'inv-health-untracked' : isOut ? 'inv-health-out' : 'inv-health-low'}`}>
+                  <div className="inv-health-top">
+                    <b>{alert.tracked ? number(alert.available) : 'Chưa đủ dữ liệu'}</b>
+                    <small className="adm-muted">/ ngưỡng {number(alert.threshold)}</small>
+                  </div>
+                  <span className="inv-health-bar"><i style={{ width: `${pct}%` }}/></span>
+                </div>
+              </td>
+              <td>
+                {alert.tracked && shortfall > 0
+                  ? <span className="inv-delta inv-delta-neg">Thiếu {number(shortfall)}</span>
+                  : <span className="adm-muted">—</span>}
+              </td>
+              <td>{dateTime(alert.detectedAt)}</td>
+              <td>{dateTime(alert.inventoryUpdatedAtAtDetection)}</td>
+              <td>
+                {!alert.tracked
+                  ? <span className="inv-status-pill inv-status-untracked">Chưa đủ dữ liệu</span>
+                  : alert.status === 'processed'
+                    ? <span className="inv-status-pill inv-status-processed">Đã xử lý</span>
+                    : isOut
+                      ? <span className="inv-status-pill inv-status-critical">Hết hàng · Cần xử lý</span>
+                      : <span className="inv-status-pill inv-status-open">Sắp hết · Cần xử lý</span>}
+              </td>
+              {(canManage || canAdjust) && <td>
+                <div className="inv-row-actions">
+                  {canAdjust && alert.tracked && alert.status === 'open' && (
+                    <a className="inv-link-btn inv-link-btn-primary"
+                      href={`#/admin/dieu-chinh-ton?sku=${encodeURIComponent(alert.sku)}&delta=${suggestedRestock}`}>
+                      Nhập +{suggestedRestock}
+                    </a>
+                  )}
+                  {canManage && alert.tracked && alert.status === 'open' && (
+                    <button type="button" className="inv-link-btn inv-link-btn-ok" disabled={processingId === alert.id}
+                      onClick={() => processAlert(alert.id, alert.sku)}>
+                      {processingId === alert.id ? 'Đang lưu…' : 'Đã xử lý'}
+                    </button>
+                  )}
+                </div>
+              </td>}
+            </tr>;
+          })}</tbody></table></div>
+          {alerts.data.pagination.totalPages > 1 && <div className="inv-pager">
+            <span>Trang <b>{alerts.data.pagination.page}</b>/{alerts.data.pagination.totalPages} · {number(alerts.data.pagination.total)} cảnh báo</span>
+            <div className="inv-pager-controls">
+              <button type="button" className="inv-page-btn" disabled={alertPage <= 1 || alerts.loading}
+                onClick={() => setAlertPage(page => page - 1)}>Trang trước</button>
+              <button type="button" className="inv-page-btn" disabled={alertPage >= alerts.data.pagination.totalPages || alerts.loading}
+                onClick={() => setAlertPage(page => page + 1)}>Trang sau</button>
+            </div>
           </div>}
         </> : <Empty>Hiện không có cảnh báo cần bổ sung hàng.</Empty>}
-        <p className="adm-note">Đối chiếu lúc {dateTime(alerts.data.snapshotAt)}; cảnh báo phát sinh khi tồn khả dụng thấp hơn ngưỡng đã lưu.</p>
+        <p className="adm-note">Đối chiếu lúc {dateTime(alerts.data.snapshotAt)}; cảnh báo phát sinh tự động khi tồn khả dụng thấp hơn ngưỡng đã lưu.</p>
       </>}
     </section>
 
     <section className="adm-panel">
-      <div className="adm-panel-head"><h2>Ngưỡng tồn tối thiểu theo SKU</h2>
-        <button className="adm-btn" onClick={settings.reload}>Làm mới</button></div>
+      <div className="adm-panel-head">
+        <h2>Ngưỡng tồn tối thiểu theo SKU <small>({number(settings.data?.pagination.total ?? 0)} SKU)</small></h2>
+        <button className="adm-btn" onClick={settings.reload}>Làm mới</button>
+      </div>
       <LoadState loading={settings.loading} error={settings.error} reload={settings.reload}/>
       {settings.data && !settings.loading && <>
         {settings.data.settings.length ? <>
           <div className="adm-scroll"><table className="adm-table" id="inventory-alert-settings-table"><thead><tr>
-            <th>SKU</th><th>Sản phẩm</th><th>Tồn khả dụng</th><th>Ngưỡng tối thiểu</th><th>Cập nhật lúc</th>{canManage && <th>Lưu</th>}
-          </tr></thead><tbody>{settings.data.settings.map(setting => <tr key={setting.sku}>
-            <td>{setting.sku}</td><td>{setting.productName}{!setting.tracked && <span className="adm-tag">Chưa đủ dữ liệu tồn</span>}</td>
-            <td className="num">{setting.tracked ? setting.available : '—'}</td>
-            <td>{canManage ? <>
-              <input aria-label={`Ngưỡng cảnh báo ${setting.sku}`} type="number" min={0} max={10000} step={1}
-                disabled={savingSku === setting.sku}
-                value={drafts[setting.sku] ?? String(setting.minimumAvailable)}
-                onChange={event => setDrafts(current => ({ ...current, [setting.sku]: event.target.value }))}/>
-              {!setting.isCustom && <span className="adm-tag">Mặc định</span>}
-            </>
-              : <>{setting.minimumAvailable}{!setting.isCustom && <span className="adm-tag">Mặc định</span>}</>}</td>
-            <td>{dateTime(setting.updatedAt)}</td>
-            {canManage && <td><button className="adm-btn" disabled={savingSku === setting.sku}
-              onClick={() => saveThreshold(setting.sku, setting.minimumAvailable)}>
-              {savingSku === setting.sku ? 'Đang lưu…' : 'Lưu ngưỡng'}
-            </button></td>}
-          </tr>)}</tbody></table></div>
-          {settings.data.pagination.totalPages > 1 && <div className="adm-panel-head">
-            <button className="adm-btn" disabled={settingsPage <= 1 || settings.loading}
-              onClick={() => setSettingsPage(page => page - 1)}>Trang trước</button>
-            <span>Trang {settings.data.pagination.page}/{settings.data.pagination.totalPages}</span>
-            <button className="adm-btn" disabled={settingsPage >= settings.data.pagination.totalPages || settings.loading}
-              onClick={() => setSettingsPage(page => page + 1)}>Trang sau</button>
+            <th>SKU</th><th>Sản phẩm</th><th className="num">Tồn khả dụng</th><th>Trạng thái tồn</th><th>Ngưỡng tối thiểu</th><th>Cập nhật lúc</th>{canManage && <th>Thao tác</th>}
+          </tr></thead><tbody>{settings.data.settings.map(setting => {
+            const draftVal = drafts[setting.sku];
+            const currentInput = draftVal ?? String(setting.minimumAvailable);
+            const isDirty = draftVal !== undefined && draftVal !== String(setting.minimumAvailable);
+            const numericThreshold = /^\d+$/.test(currentInput) ? Number(currentInput) : setting.minimumAvailable;
+            const willTrigger = setting.tracked && setting.available < numericThreshold;
+            return <tr key={setting.sku} className={willTrigger ? 'lv-low' : undefined}>
+              <td><span className="inv-sku-code">{setting.sku}</span></td>
+              <td><strong>{setting.productName}</strong>{!setting.tracked && <> <span className="adm-tag">Chưa đủ dữ liệu tồn</span></>}</td>
+              <td className="num"><b>{setting.tracked ? number(setting.available) : '—'}</b></td>
+              <td>
+                {!setting.tracked
+                  ? <span className="inv-status-pill inv-status-untracked">Chưa theo dõi</span>
+                  : setting.available === 0
+                    ? <span className="inv-status-pill inv-status-critical">Hết hàng</span>
+                    : willTrigger
+                      ? <span className="inv-status-pill inv-status-open">Dưới ngưỡng</span>
+                      : <span className="inv-status-pill inv-status-ok">An toàn</span>}
+              </td>
+              <td>{canManage ? (
+                <div className="inv-threshold-cell">
+                  <input aria-label={`Ngưỡng cảnh báo ${setting.sku}`} type="number" min={0} max={10000} step={1}
+                    className={`inv-threshold-input${isDirty ? ' is-dirty' : ''}`}
+                    disabled={savingSku === setting.sku}
+                    value={currentInput}
+                    onChange={event => setDrafts(current => ({ ...current, [setting.sku]: event.target.value }))}
+                    onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void saveThreshold(setting.sku, setting.minimumAvailable); } }}
+                  />
+                  {PRESET_THRESHOLDS.map(preset => (
+                    <button key={preset} type="button" className="inv-preset-btn" title={`Đặt ngưỡng ${preset}`}
+                      disabled={savingSku === setting.sku}
+                      onClick={() => setDrafts(current => ({ ...current, [setting.sku]: String(preset) }))}>
+                      {preset}
+                    </button>
+                  ))}
+                  {!setting.isCustom && <span className="adm-tag">Mặc định</span>}
+                </div>
+              ) : <>{setting.minimumAvailable}{!setting.isCustom && <span className="adm-tag">Mặc định</span>}</>}</td>
+              <td>{dateTime(setting.updatedAt)}</td>
+              {canManage && <td>
+                <div className="inv-row-actions">
+                  <button type="button" className={`inv-link-btn${isDirty ? ' inv-link-btn-primary' : ''}`}
+                    disabled={savingSku === setting.sku || (!isDirty && setting.isCustom)}
+                    onClick={() => saveThreshold(setting.sku, setting.minimumAvailable)}>
+                    {savingSku === setting.sku ? 'Đang lưu…' : 'Lưu ngưỡng'}
+                  </button>
+                  {isDirty && (
+                    <button type="button" className="inv-link-btn" onClick={() => setDrafts(current => {
+                      const next = { ...current }; delete next[setting.sku]; return next;
+                    })}>Hủy</button>
+                  )}
+                </div>
+              </td>}
+            </tr>;
+          })}</tbody></table></div>
+          {settings.data.pagination.totalPages > 1 && <div className="inv-pager">
+            <span>Trang <b>{settings.data.pagination.page}</b>/{settings.data.pagination.totalPages} · {number(settings.data.pagination.total)} SKU</span>
+            <div className="inv-pager-controls">
+              <button type="button" className="inv-page-btn" disabled={settingsPage <= 1 || settings.loading}
+                onClick={() => setSettingsPage(page => page - 1)}>Trang trước</button>
+              <button type="button" className="inv-page-btn" disabled={settingsPage >= settings.data.pagination.totalPages || settings.loading}
+                onClick={() => setSettingsPage(page => page + 1)}>Trang sau</button>
+            </div>
           </div>}
         </> : <Empty>Không tìm thấy sản phẩm/biến thể phù hợp.</Empty>}
-        <p className="adm-note">Ngưỡng mặc định là 5 nếu chưa cấu hình riêng cho SKU. Mặt hàng chưa có dữ liệu tồn sẽ không phát sinh cảnh báo.</p>
+        <p className="adm-note">Ngưỡng mặc định là 5 nếu chưa cấu hình riêng cho SKU. Nhấn Enter trong ô nhập hoặc chọn nút mức gợi ý (5 / 10 / 20) để lưu nhanh.</p>
       </>}
     </section>
   </>;

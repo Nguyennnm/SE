@@ -45,6 +45,7 @@ interface Pagination {
 export interface InventoryAlertsResponse {
   alerts: InventoryAlert[];
   pagination: Pagination;
+  summary?: { openCount: number; processedCount: number; outOfStockCount: number };
   untrackedCount: number;
   snapshotAt: string;
 }
@@ -54,7 +55,7 @@ export interface InventoryAlertSettingsResponse {
   pagination: Pagination;
 }
 
-export const getInventoryAlerts = async (params: { q: string; page: number; pageSize: number }) =>
+export const getInventoryAlerts = async (params: { q: string; status?: string; page: number; pageSize: number }) =>
   (await apiClient.get<Envelope<InventoryAlertsResponse>>(`/inventory/alerts${qs(params)}`)).data.data;
 
 export const getInventoryAlertSettings = async (params: { q: string; page: number; pageSize: number }) =>
