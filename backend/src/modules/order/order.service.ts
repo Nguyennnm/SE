@@ -138,6 +138,16 @@ async function readCart(client: PoolClient, userId: number): Promise<CartRow[]> 
     [userId]
   );
   if (!cart.rows[0]) return [];
+  // PostgreSQL không cho FOR UPDATE trên bảng ở phía LEFT JOIN (có thể NULL),
+  // nên khóa dòng tồn kho của các SKU trong giỏ bằng một truy vấn riêng trước.
+  await client.query(
+    `SELECT i.id FROM inventory_items i
+     JOIN cart_items ci ON ci.variant_id = i.variant_id
+     WHERE ci.cart_id = $1
+     ORDER BY i.variant_id
+     FOR UPDATE OF i`,
+    [cart.rows[0].id]
+  );
   const result = await client.query<CartRow>(
     `SELECT c.id AS cart_id, ci.variant_id, v.sku,
             COALESCE(v.variant_name, p.model_name) AS name,
@@ -151,7 +161,7 @@ async function readCart(client: PoolClient, userId: number): Promise<CartRow[]> 
      LEFT JOIN inventory_items i ON i.variant_id = v.id
      WHERE c.id = $1
      ORDER BY v.sku
-     FOR UPDATE OF ci, i, v, p`,
+     FOR UPDATE OF ci, v, p`,
     [cart.rows[0].id]
   );
   return result.rows;

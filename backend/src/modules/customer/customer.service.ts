@@ -16,6 +16,8 @@ const SELECT = `SELECT c.id, c.customer_code, c.full_name, c.email, c.phone, c.a
   (SELECT COUNT(*) FROM orders o WHERE c.user_id IS NOT NULL AND o.user_id = c.user_id)::int AS order_count
   FROM customers c LEFT JOIN users u ON u.id = c.user_id`;
 
+const noAccent = (expr: string) => `translate(unaccent(lower(${expr})), 'đ', 'd')`;
+
 const toView = (row: any): CustomerView => ({
   id: Number(row.id), code: row.customer_code, fullName: row.full_name, email: row.email, phone: row.phone,
   address: row.address, notes: row.notes, hasAccount: row.user_id != null,
@@ -39,8 +41,10 @@ export class CustomerService {
     const params: unknown[] = [];
     let where = '';
     if (q) {
+      // Tìm không phân biệt dấu tiếng Việt như UC17 (cần extension unaccent – migration 005). Sửa lỗi B010.
       params.push(`%${q.toLowerCase()}%`);
-      where = `WHERE lower(c.full_name) LIKE $1 OR lower(coalesce(c.email, '')) LIKE $1
+      where = `WHERE ${noAccent('c.full_name')} LIKE ${noAccent('$1')}
+        OR lower(coalesce(c.email, '')) LIKE $1
         OR coalesce(c.phone, '') LIKE $1 OR lower(c.customer_code) LIKE $1`;
     }
     const total = await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM customers c ${where}`, params);
@@ -111,11 +115,25 @@ export class CustomerService {
       throw new AppError('Hồ sơ gắn với tài khoản online: email do khách tự đổi trong trang Hồ sơ.', 409, 'CUSTOMER_EMAIL_LOCKED');
     }
     await this.duplicateError(input, id);
-    await pool.query(
-      `UPDATE customers SET full_name = $2, email = $3, phone = $4, address = $5, notes = $6, updated_by = $7, updated_at = NOW()
-       WHERE id = $1`,
-      [id, input.fullName, input.email, input.phone, input.address, input.notes, actor.id]
-    ).catch(async error => {
+    const userId = current.rows[0].user_id;
+    await inTransaction(async client => {
+      if (userId != null && input.phone) {
+        const taken = await client.query('SELECT 1 FROM users WHERE phone = $1 AND id <> $2', [input.phone, userId]);
+        if (taken.rowCount) throw new AppError('Số điện thoại đã được dùng cho tài khoản khác.', 409, 'PHONE_TAKEN');
+      }
+      await client.query(
+        `UPDATE customers SET full_name = $2, email = $3, phone = $4, address = $5, notes = $6, updated_by = $7, updated_at = NOW()
+         WHERE id = $1`,
+        [id, input.fullName, input.email, input.phone, input.address, input.notes, actor.id]
+      );
+      // Hồ sơ gắn tài khoản online: đồng bộ họ tên, SĐT, địa chỉ sang bảng users để trang #/ho-so thấy cùng dữ liệu (sửa lỗi B011).
+      if (userId != null) {
+        await client.query(
+          'UPDATE users SET full_name = $2, phone = $3, address = $4, updated_at = NOW() WHERE id = $1',
+          [userId, input.fullName, input.phone, input.address]
+        );
+      }
+    }).catch(async error => {
       if (error?.code === '23505') await this.duplicateError(input, id);
       throw error;
     });
