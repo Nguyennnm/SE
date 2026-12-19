@@ -37,6 +37,7 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('Tất cả');
   const [brands, setBrands] = useState<string[]>([]);
+  const [minPrice, setMinPrice] = useState(0);
   const [maxPrice, setMaxPrice] = useState<number | null>(null);
   const [priceCeiling, setPriceCeiling] = useState<number | null>(null);
   const [priceRangeLoaded, setPriceRangeLoaded] = useState(false);
@@ -73,9 +74,10 @@ export default function App() {
   const [facetError, setFacetError] = useState('');
   const categories = ['Tất cả', ...categoryOptions.map(c => c.name)];
   const categoryCode = categoryOptions.find(c => c.name === category)?.code ?? category;
-  const priceFilterActive = maxPrice !== null && (priceCeiling === null || maxPrice < priceCeiling);
+  const maxPriceActive = maxPrice !== null && (priceCeiling === null || maxPrice < priceCeiling);
+  const priceFilterActive = minPrice > 0 || maxPriceActive;
   const selectedMaxPrice = maxPrice ?? priceCeiling;
-  const criteria: SearchParams = { ...specs, q: query, category: categoryCode, brands, maxPrice: priceFilterActive ? maxPrice : undefined, inStock, sort, page, limit: pageSize, ids: savedOnly ? saved : undefined };
+  const criteria: SearchParams = { ...specs, q: query, category: categoryCode, brands, minPrice: minPrice > 0 ? minPrice : undefined, maxPrice: maxPriceActive ? maxPrice : undefined, inStock, sort, page, limit: pageSize, ids: savedOnly ? saved : undefined };
   const criteriaKey = JSON.stringify(criteria);
   const currentPage = page;
   const visible = items;
@@ -86,6 +88,7 @@ export default function App() {
       .then(([cats, dataSource, priceRange]) => {
         if (controller.signal.aborted) return;
         setCategoryOptions(cats); setSource(dataSource); setPriceCeiling(priceRange.max); setPriceRangeLoaded(true);
+        setMinPrice(old => priceRange.max === null ? 0 : Math.min(old, priceRange.max));
         setMaxPrice(old => old !== null && priceRange.max !== null && old < priceRange.max ? old : null);
       })
       .catch(() => { if (!controller.signal.aborted) setSource('unavailable'); });
@@ -179,7 +182,12 @@ export default function App() {
       showToast(error instanceof ApiError ? error.message : error instanceof Error ? error.message : 'Không thể thêm sản phẩm vào giỏ.');
     }
   };
-  const reset = () => { setSpecs({}); setCategory('Tất cả'); setBrands([]); setMaxPrice(null); setInStock(false); setSavedOnly(false); setPage(1); };
+  const reset = () => { setSpecs({}); setCategory('Tất cả'); setBrands([]); setMinPrice(0); setMaxPrice(null); setInStock(false); setSavedOnly(false); setPage(1); };
+  const changePrice = (minimum: number, maximum: number | null) => {
+    setMinPrice(minimum);
+    setMaxPrice(maximum !== null && priceCeiling !== null && maximum >= priceCeiling ? null : maximum);
+    setPage(1);
+  };
   const changeCategory = (value: string) => { setCategory(value); setBrands([]); setSpecs({}); setBrandOptions([]); setFacetGroups([]); setPage(1); };
   const toggleSpec = (key: SpecKey, value: string) => { setSpecs(old => ({ ...old, [key]: old[key]?.includes(value) ? old[key]!.filter(v => v !== value) : [...(old[key] ?? []), value] })); setPage(1); };
   const search = (value: string) => {
@@ -214,6 +222,9 @@ export default function App() {
   };
   const toggleSaved = (id: string) => setSaved(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id]);
   const filterCount = brands.length + Number(category !== 'Tất cả') + Number(priceFilterActive) + Number(inStock) + specKeys.reduce((sum, key) => sum + (specs[key]?.length ?? 0), 0);
+  const priceLabel = minPrice > 0
+    ? `${money(minPrice)}${maxPriceActive ? ` – ${money(maxPrice)}` : ' trở lên'}`
+    : `Đến ${money(maxPrice)}`;
 
   return <div className="store">
     <div className="announcement"><span>Thiết bị tốt. Lựa chọn thông minh.</span><span className="preview-label">{source === 'postgresql' ? 'CATALOG ĐIỆN TỬ · TỒN KHO DEMO' : source === 'mock' ? 'CHẾ ĐỘ DỮ LIỆU MẪU' : 'CATALOG ĐIỆN TỬ'}</span></div>
@@ -234,7 +245,7 @@ export default function App() {
         <div className="catalog-layout">
           <aside className={`filter-panel ${filtersOpen ? 'mobile-open' : ''}`} aria-label="Bộ lọc sản phẩm"><div className="filter-title"><h3><Icon name="filter" size={18}/>Bộ lọc</h3><button onClick={reset}>Xóa tất cả</button></div>
             <fieldset><legend>Danh mục</legend>{categories.map(c => <label className="filter-choice" key={c}><input type="radio" name="category" checked={category === c} onChange={() => changeCategory(c)}/><span>{c}</span></label>)}</fieldset>
-            <PriceFilter ceiling={priceCeiling} selected={selectedMaxPrice} loaded={priceRangeLoaded} onChange={value => { setMaxPrice(priceCeiling !== null && value >= priceCeiling ? null : value); setPage(1); }}/>
+            <PriceFilter ceiling={priceCeiling} minimum={minPrice} selected={selectedMaxPrice} loaded={priceRangeLoaded} onChange={changePrice}/>
             <fieldset><legend>Thương hiệu</legend><div className="brand-choices">{brandOptions.map(brand => <label className="filter-choice" key={brand}><input type="checkbox" checked={brands.includes(brand)} onChange={() => { setBrands(old => old.includes(brand) ? old.filter(x => x !== brand) : [...old, brand]); setPage(1); }}/><span>{brand}</span></label>)}</div></fieldset>
             {facetLoading && <p className="facet-status" role="status">Đang tải thông số...</p>}
             {facetError && <p className="facet-status" role="alert">{facetError} <button onClick={() => setRetry(n => n + 1)}>Thử lại</button></p>}
@@ -243,7 +254,7 @@ export default function App() {
             <div className="filter-footer"><Icon name="shield" size={22}/><p>Chọn công nghệ tốt.<br/><b>An tâm từng lựa chọn.</b></p></div>
           </aside>
           <div className="results-body"><div className="results-toolbar"><span className="desktop-result-label">{error ? 'Chưa tải được kết quả' : <>Tìm thấy <b>{total} phiên bản</b> phù hợp</>}</span><button className="mobile-filter-button" onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}><Icon name="filter" size={17}/>Bộ lọc {filterCount > 0 && `(${filterCount})`}</button><div className="toolbar-right"><label>Sắp xếp:<select aria-label="Sắp xếp sản phẩm" value={sort} onChange={e => { setSort(e.target.value); setPage(1); }}><option value="best_selling">Bán chạy (30 ngày)</option><option value="asc">Giá thấp đến cao</option><option value="desc">Giá cao đến thấp</option></select></label><div className="view-toggle"><button aria-label="Hiển thị dạng lưới" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><Icon name="grid" size={17}/></button><button aria-label="Hiển thị dạng danh sách" aria-pressed={view === 'list'} onClick={() => setView('list')}><Icon name="list" size={18}/></button></div></div></div>
-            {(filterCount > 0 || savedOnly) && <div className="active-filters">{specKeys.flatMap(key => (specs[key] ?? []).map(value => <button key={`${key}-${value}`} onClick={() => toggleSpec(key, value)}>{facetGroups.find(g => g.key === key)?.label}: {facetGroups.find(g => g.key === key)?.options.find(o => o.value === value)?.label ?? value}<Icon name="close" size={12}/></button>))}{category !== 'Tất cả' && <button onClick={() => changeCategory('Tất cả')}>{category}<Icon name="close" size={12}/></button>}{brands.map(b => <button key={b} onClick={() => { setBrands(brands.filter(x => x !== b)); setPage(1); }}>{b}<Icon name="close" size={12}/></button>)}{priceFilterActive && <button onClick={() => { setMaxPrice(null); setPage(1); }}>Đến {money(maxPrice)}<Icon name="close" size={12}/></button>}{inStock && <button onClick={() => { setInStock(false); setPage(1); }}>Còn hàng<Icon name="close" size={12}/></button>}{savedOnly && <button onClick={() => { setSavedOnly(false); setPage(1); }}>Đã lưu<Icon name="close" size={12}/></button>}</div>}
+            {(filterCount > 0 || savedOnly) && <div className="active-filters">{specKeys.flatMap(key => (specs[key] ?? []).map(value => <button key={`${key}-${value}`} onClick={() => toggleSpec(key, value)}>{facetGroups.find(g => g.key === key)?.label}: {facetGroups.find(g => g.key === key)?.options.find(o => o.value === value)?.label ?? value}<Icon name="close" size={12}/></button>))}{category !== 'Tất cả' && <button onClick={() => changeCategory('Tất cả')}>{category}<Icon name="close" size={12}/></button>}{brands.map(b => <button key={b} onClick={() => { setBrands(brands.filter(x => x !== b)); setPage(1); }}>{b}<Icon name="close" size={12}/></button>)}{priceFilterActive && <button onClick={() => changePrice(0, null)}>{priceLabel}<Icon name="close" size={12}/></button>}{inStock && <button onClick={() => { setInStock(false); setPage(1); }}>Còn hàng<Icon name="close" size={12}/></button>}{savedOnly && <button onClick={() => { setSavedOnly(false); setPage(1); }}>Đã lưu<Icon name="close" size={12}/></button>}</div>}
             <div aria-live="polite" className="sr-only">{error ? 'Chưa tải được kết quả tìm kiếm.' : `Có ${total} phiên bản phù hợp.`}</div>
             {loading ? <div className="no-results" role="status"><span className="loading-spinner"/><p>Đang tìm sản phẩm...</p></div> : error ? <div className="no-results" role="alert"><Icon name="return" size={30}/><h3>Chưa tải được sản phẩm</h3><p>{error}</p><button className="primary-btn" onClick={() => setRetry(n => n + 1)}>Thử lại</button></div> : visible.length ? <div className={`product-results ${view === 'list' ? 'list-view' : ''}`}>{visible.map(p => <ProductCard key={`${p.id}:${p.selectedSku ?? p.id}`} product={p} saved={saved.includes(p.id)} onSave={() => toggleSaved(p.id)} onDetail={() => openDetail(p.id, p.variants[0]?.sku ?? p.selectedSku)}/>)}</div> : <div className="no-results"><div><Icon name="search" size={34}/></div><h3>Chưa tìm thấy sản phẩm phù hợp</h3><p>Thử từ khóa ngắn hơn hoặc bỏ bớt bộ lọc để có thêm lựa chọn.</p><button className="primary-btn" onClick={() => { reset(); search(''); }}>Xem tất cả sản phẩm<Icon name="arrow" size={16}/></button></div>}
             {!loading && !error && total > 0 && <div className="pagination"><span>Hiển thị {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, total)} trong {total} phiên bản</span><div><button disabled={currentPage === 1} aria-label="Trang trước" onClick={() => goToPage(currentPage - 1)}><Icon name="chevron" size={15} style={{ transform: 'rotate(180deg)' }}/></button>{Array.from(new Set([1, ...Array.from({ length: 3 }, (_, i) => currentPage - 1 + i).filter(n => n > 1 && n < pages), pages])).sort((a, b) => a - b).map((n, i, all) => <span className="page-entry" key={n}>{i > 0 && n - all[i - 1] > 1 && <span className="page-gap">…</span>}<button aria-label={`Trang ${n}`} aria-current={currentPage === n ? 'page' : undefined} onClick={() => goToPage(n)}>{n}</button></span>)}<button disabled={currentPage === pages} aria-label="Trang sau" onClick={() => goToPage(currentPage + 1)}><Icon name="chevron" size={15}/></button></div></div>}
