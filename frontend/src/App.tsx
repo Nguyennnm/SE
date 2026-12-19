@@ -57,6 +57,7 @@ export default function App() {
   const [cartToken] = useState(getCartToken);
   const [cartCount, setCartCount] = useState(0);
   const [toast, setToast] = useState('');
+  const [scrolled, setScrolled] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const openedFromList = useRef(false);
   const resultsRef = useRef<HTMLElement>(null);
@@ -142,6 +143,12 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 32);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
   useEffect(() => {
     if (!route && !cartOpen && scrollFromMenu.current) {
       scrollFromMenu.current = false;
@@ -270,18 +277,21 @@ export default function App() {
 
   return <div className={`store${!route && !cartOpen && !catalogOpen ? ' home-store' : ''}`}>
     <div className="announcement"><span>Thiết bị tốt. Lựa chọn thông minh.</span><span className="preview-label">{source === 'postgresql' ? 'CATALOG ĐIỆN TỬ · TỒN KHO DEMO' : source === 'mock' ? 'CHẾ ĐỘ DỮ LIỆU MẪU' : 'CATALOG ĐIỆN TỬ'}</span></div>
-    <header className="store-header"><div className="header-inner">
-      <a className="logo" href="#" onClick={goHome}><span className="logo-symbol">t<span>•</span></span>TechStore<span className="logo-period">.</span></a>
-      <SearchBox value={draft} onChange={setDraft} onSearch={search} onSelectProduct={selectSuggestedProduct} onClear={route ? () => setDraft('') : undefined} criteria={criteria}/>
-      <button className={`cart-nav-button ${cartOpen ? 'is-active' : ''}`} aria-label={`Mở giỏ hàng, ${cartCount} sản phẩm`} aria-current={cartOpen ? 'page' : undefined} onClick={openCart}><Icon name="cart"/><span>Giỏ hàng</span><b>{cartCount}</b></button>
-      <button className={`saved-button ${savedOnly ? 'is-active' : ''}`} aria-pressed={savedOnly} onClick={toggleSavedView}><Icon name="heart"/><span>Đã lưu</span><b>{saved.length}</b></button>
-      <AccountMenu/>
-    </div></header>
-    <CategoryMegaMenu categories={categoryOptions} categorySource={source} selectedCode={categoryCode} priceCeiling={priceCeiling}
-      onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }} onSelect={selectFromMenu}/>
+    <div className={`sticky-header-shell${scrolled ? ' is-scrolled' : ''}`}>
+      <header className="store-header"><div className="header-inner">
+        <a className="logo" href="#" onClick={goHome}><span className="logo-symbol">t<span>•</span></span>TechStore<span className="logo-period">.</span></a>
+        <SearchBox value={draft} onChange={setDraft} onSearch={search} onSelectProduct={selectSuggestedProduct} onClear={route ? () => setDraft('') : undefined} criteria={criteria}/>
+        <button className={`cart-nav-button ${cartOpen ? 'is-active' : ''}`} aria-label={`Mở giỏ hàng, ${cartCount} sản phẩm`} aria-current={cartOpen ? 'page' : undefined} onClick={openCart}><Icon name="cart"/><span>Giỏ hàng</span><b>{cartCount}</b></button>
+        <button className={`saved-button ${savedOnly ? 'is-active' : ''}`} aria-pressed={savedOnly} onClick={toggleSavedView}><Icon name="heart"/><span>Đã lưu</span><b>{saved.length}</b></button>
+        <AccountMenu/>
+      </div></header>
+      <CategoryMegaMenu categories={categoryOptions} categorySource={source} selectedCode={categoryCode} priceCeiling={priceCeiling}
+        onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }} onSelect={selectFromMenu}/>
+    </div>
     <main className={`container ${cartOpen ? 'cart-main' : ''}`}>
       {route ? <ProductPage productId={route.productId} sku={route.sku} saved={id => saved.includes(id)} onSave={toggleSaved} onSkuChange={changeDetailSku} onOpenProduct={openDetail} onBack={closeDetail} onCategory={name => { exitToList(); reset(); changeCategory(name); search(''); }} onAddToCart={addToCart}/> : cartOpen ? <CartPage token={cartToken} onCountChange={setCartCount} onContinueShopping={closeCart} onOpenProduct={openDetail}/> : !catalogOpen ?
-        <HomePage categories={categoryOptions} categorySource={source} saved={saved} onBrowse={browseFromHome}
+        <HomePage categories={categoryOptions} categorySource={source} priceCeiling={priceCeiling} saved={saved} onBrowse={browseFromHome}
+          onSelectShortcut={selectFromMenu}
           onOpenProduct={product => openDetail(product.id, product.selectedSku ?? product.variants[0]?.sku)}
           onToggleSaved={toggleSaved} onAddToCart={product => addToCart(product, 1, false)}
           onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }}/>

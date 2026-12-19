@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { searchProducts, type Category, type Product } from '../services/productApi';
 import { getActivePromotions, type Promotion } from '../services/promotionApi';
 import { Icon } from './Icon';
+import { HomeCategorySidebar } from './HomeCategorySidebar';
+import type { CategoryShortcut } from './CategoryMegaMenu';
 import { ProductCard } from './ProductCard';
 import { ProductImage } from './ProductImage';
 import './homepage.css';
@@ -9,8 +11,10 @@ import './homepage.css';
 interface Props {
   categories: Category[];
   categorySource: string;
+  priceCeiling: number | null;
   saved: string[];
   onBrowse: (category?: Category) => void;
+  onSelectShortcut: (category: Category | null, shortcut?: CategoryShortcut) => void;
   onOpenProduct: (product: Product) => void;
   onToggleSaved: (id: string) => void;
   onAddToCart: (product: Product) => Promise<void>;
@@ -108,7 +112,7 @@ function HomeShelf({ category, saved, onBrowse, onOpenProduct, onToggleSaved, on
   </section>;
 }
 
-export function HomePage({ categories, categorySource, onRetryCategories, ...actions }: Props) {
+export function HomePage({ categories, categorySource, priceCeiling, onSelectShortcut, onRetryCategories, ...actions }: Props) {
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [categoryProducts, setCategoryProducts] = useState<Record<string, Product[]>>({});
   const rememberShelf = useCallback((code: string, products: Product[]) => {
@@ -138,17 +142,14 @@ export function HomePage({ categories, categorySource, onRetryCategories, ...act
 
   return <div className="home-page">
     <div className="home-top">
-      <aside className="home-categories" aria-label="Mua sắm theo danh mục">
-        <h2><Icon name="grid" size={17} /> Danh mục sản phẩm</h2>
-        {categories.map(category => <button type="button" key={category.code} onClick={() => actions.onBrowse(category)}>
-          <span className="home-category-icon"><Icon name={categoryIcons[category.code] ?? 'box'} size={21} /></span>
-          <span>{category.name}</span><Icon name="chevron" size={15} />
-        </button>)}
-        {!categories.length && <p className="home-category-state">{categorySource === '' ? 'Đang tải danh mục…'
-          : categorySource === 'unavailable' ? <>Không tải được danh mục. <button type="button" onClick={onRetryCategories}>Thử lại</button></> : 'Chưa có danh mục.'}</p>}
-        <a className="home-category-promo" href="#/khuyen-mai"><Icon name="tag" size={17} /> Khuyến mãi <Icon name="chevron" size={15} /></a>
-        <button type="button" className="home-category-all" onClick={() => actions.onBrowse()}>Tất cả sản phẩm <Icon name="arrow" size={16} /></button>
-      </aside>
+      <HomeCategorySidebar
+        categories={categories}
+        categorySource={categorySource}
+        priceCeiling={priceCeiling}
+        onBrowse={actions.onBrowse}
+        onSelectShortcut={onSelectShortcut}
+        onRetryCategories={onRetryCategories}
+      />
 
       <HomeCampaign categories={categories} promotion={featuredPromotion} onBrowse={actions.onBrowse} />
 
