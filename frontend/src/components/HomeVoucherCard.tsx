@@ -69,7 +69,7 @@ export function HomeVoucherCard({ promotion, onCopied }: Props) {
   };
 
   return (
-    <div className={`home-voucher-card${countdown.expired ? ' is-expired' : ''}`}>
+    <div className={`home-offer home-voucher-card${countdown.expired ? ' is-expired' : ''}`}>
       <div className="home-voucher-top">
         <span className="home-offer-icon">
           <Icon name="tag" size={22} />
