@@ -174,38 +174,46 @@ export function InventoryReportSection() {
         </div>
       </div>
 
-      <div className="inv-pill-bar" role="group" aria-label="Lọc nhanh theo mức tồn">
-        {([
-          ['all', 'Tất cả', counts.all],
-          ['ok', 'Đủ hàng', counts.ok],
-          ['low', 'Sắp hết', counts.low],
-          ['out', 'Hết hàng', counts.out],
-          ...(counts.untracked > 0 ? [['untracked', 'Chưa khởi tạo', counts.untracked] as const] : []),
-        ] as const).map(([key, label, count]) => (
-          <button
-            type="button"
-            key={key}
-            className={`inv-pill${quickFilter === key ? ' is-active' : ''}`}
-            onClick={() => { setQuickFilter(key); setPage(1); }}
-          >
-            {label} <span className="inv-pill-badge">{number(count)}</span>
-          </button>
-        ))}
-      </div>
-
       <section className="adm-panel">
         <div className="adm-panel-head">
           <h2>Chi tiết tồn kho <small>({number(filteredRows.length)} SKU phù hợp)</small></h2>
           <div className="inv-panel-actions">
-            <select aria-label="Lọc danh mục" value={categoryFilter} onChange={e => { setCategoryFilter(e.target.value); setPage(1); }} style={{ height: 34, borderRadius: 8, border: '1px solid #d6dde8', padding: '0 8px', fontSize: 12.5 }}>
+            <button className="adm-btn" id="inventory-refresh" onClick={reload}>Làm mới</button>
+            <button className="adm-btn" id="inventory-export" disabled={!filteredRows.length} onClick={() => downloadCsv('bao-cao-ton-kho.csv',
+              ['SKU', 'Sản phẩm', 'Danh mục', 'Thương hiệu', 'Tồn thực tế', 'Giữ chỗ', 'Khả dụng', 'Ngưỡng', 'Cập nhật lúc', 'Giá bán', 'Giá trị tồn', 'Mức'],
+              filteredRows.map(r => [r.sku, r.variantName || r.productName, r.category, r.brand, r.onHand, r.reserved, r.available, r.threshold, dateTime(r.lastUpdatedAt), r.unitPrice, r.stockValue, r.level]))}>Tải CSV</button>
+          </div>
+        </div>
+
+        <div className="inv-subbar">
+          <div className="inv-pill-bar" role="group" aria-label="Lọc nhanh theo mức tồn">
+            {([
+              ['all', 'Tất cả', counts.all],
+              ['ok', 'Đủ hàng', counts.ok],
+              ['low', 'Sắp hết', counts.low],
+              ['out', 'Hết hàng', counts.out],
+              ...(counts.untracked > 0 ? [['untracked', 'Chưa khởi tạo', counts.untracked] as const] : []),
+            ] as const).map(([key, label, count]) => (
+              <button
+                type="button"
+                key={key}
+                className={`inv-pill${quickFilter === key ? ' is-active' : ''}`}
+                onClick={() => { setQuickFilter(key); setPage(1); }}
+              >
+                {label} <span className="inv-pill-badge">{number(count)}</span>
+              </button>
+            ))}
+          </div>
+          <div className="inv-subbar-controls">
+            <select className="inv-select" aria-label="Lọc danh mục" value={categoryFilter} onChange={e => { setCategoryFilter(e.target.value); setPage(1); }}>
               <option value="">Mọi danh mục</option>
               {categories.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
-            <select aria-label="Lọc thương hiệu" value={brandFilter} onChange={e => { setBrandFilter(e.target.value); setPage(1); }} style={{ height: 34, borderRadius: 8, border: '1px solid #d6dde8', padding: '0 8px', fontSize: 12.5 }}>
+            <select className="inv-select" aria-label="Lọc thương hiệu" value={brandFilter} onChange={e => { setBrandFilter(e.target.value); setPage(1); }}>
               <option value="">Mọi thương hiệu</option>
               {brands.map(b => <option key={b} value={b}>{b}</option>)}
             </select>
-            <select aria-label="Sắp xếp tồn kho" value={sortBy} onChange={e => { setSortBy(e.target.value as typeof sortBy); setPage(1); }} style={{ height: 34, borderRadius: 8, border: '1px solid #d6dde8', padding: '0 8px', fontSize: 12.5 }}>
+            <select className="inv-select" aria-label="Sắp xếp tồn kho" value={sortBy} onChange={e => { setSortBy(e.target.value as typeof sortBy); setPage(1); }}>
               <option value="default">Sắp xếp: Mặc định</option>
               <option value="avail_asc">Khả dụng: Thấp → Cao</option>
               <option value="avail_desc">Khả dụng: Cao → Thấp</option>
@@ -218,10 +226,6 @@ export function InventoryReportSection() {
                 Xóa lọc
               </button>
             )}
-            <button className="adm-btn" id="inventory-refresh" onClick={reload}>Làm mới</button>
-            <button className="adm-btn" id="inventory-export" disabled={!filteredRows.length} onClick={() => downloadCsv('bao-cao-ton-kho.csv',
-              ['SKU', 'Sản phẩm', 'Danh mục', 'Thương hiệu', 'Tồn thực tế', 'Giữ chỗ', 'Khả dụng', 'Ngưỡng', 'Cập nhật lúc', 'Giá bán', 'Giá trị tồn', 'Mức'],
-              filteredRows.map(r => [r.sku, r.variantName || r.productName, r.category, r.brand, r.onHand, r.reserved, r.available, r.threshold, dateTime(r.lastUpdatedAt), r.unitPrice, r.stockValue, r.level]))}>Tải CSV</button>
           </div>
         </div>
 
@@ -281,9 +285,9 @@ export function InventoryReportSection() {
               Hiển thị {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredRows.length)} / {number(filteredRows.length)} SKU
             </span>
             <div className="inv-pager-controls">
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <label className="inv-pager-size">
                 Dòng/trang:
-                <select value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }} style={{ height: 30, borderRadius: 6, border: '1px solid #d5e0f0', padding: '0 6px' }}>
+                <select className="inv-select inv-select-sm" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}>
                   <option value={25}>25</option><option value={50}>50</option><option value={100}>100</option>
                 </select>
               </label>
