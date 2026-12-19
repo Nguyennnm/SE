@@ -81,6 +81,13 @@ export function InventoryMovementSection() {
   const summary = data?.summary;
 
   return <>
+    {applied.q && (
+      <div className="inv-filter-banner">
+        <span>Đang lọc lịch sử kho theo từ khóa / SKU: <strong>{applied.q}</strong></span>
+        <button type="button" className="inv-link-btn" onClick={resetFilters}>Bỏ lọc — xem tất cả SKU</button>
+      </div>
+    )}
+
     <div className="inv-pill-bar" role="group" aria-label="Chọn nhanh khoảng thời gian">
       {([
         ['1', 'Hôm nay'],
@@ -102,8 +109,8 @@ export function InventoryMovementSection() {
       setPreset('custom');
       setApplied(current => ({ ...current, from, to, q: q.trim(), type, page: 1 }));
     }}>
-      <label>Từ ngày<input id="inventory-history-from" type="date" value={from} onChange={event => setFrom(event.target.value)}/></label>
-      <label>Đến ngày<input id="inventory-history-to" type="date" value={to} onChange={event => setTo(event.target.value)}/></label>
+      <label>Từ ngày<input id="inventory-history-from" type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)}/></label>
+      <label>Đến ngày<input id="inventory-history-to" type="date" value={to} min={from || undefined} onChange={event => setTo(event.target.value)}/></label>
       <label className="adm-grow">SKU / sản phẩm<input id="inventory-history-query" value={q} maxLength={180} onChange={event => setQ(event.target.value)} placeholder="Nhập SKU hoặc tên sản phẩm"/></label>
       <label>Loại biến động<select id="inventory-history-type" value={type} onChange={event => setType(event.target.value)}>
         <option value="">Tất cả loại</option>
@@ -230,13 +237,13 @@ function MovementDetails({ movement }: { movement: InventoryMovement }) {
         <strong>{quantityRange(movement.reservedBefore, movement.reservedAfter)} ({signedDelta(movement.reservedDelta)})</strong>
       </div>
     </div>
-    <table className="adm-table"><tbody>
-      <tr><th>Mã giao dịch</th><td><span className="inv-sku-code">#{movement.id}</span></td></tr>
-      <tr><th>SKU / Sản phẩm</th><td><span className="inv-sku-code">{movement.sku}</span> · <strong>{movement.productName}</strong></td></tr>
-      <tr><th>Người thực hiện</th><td>{movement.changedBy ?? 'Hệ thống'}</td></tr>
-      <tr><th>Thời điểm</th><td>{dateTime(movement.createdAt)}</td></tr>
-      <tr><th>Lý do</th><td>{movement.reason}</td></tr>
-      <tr><th>Mã tham chiếu</th><td>{movement.referenceCode ?? '—'}</td></tr>
-    </tbody></table>
+    <dl className="inv-dl">
+      <dt>Mã giao dịch</dt><dd><span className="inv-sku-code">#{movement.id}</span></dd>
+      <dt>SKU / Sản phẩm</dt><dd><span className="inv-sku-code">{movement.sku}</span> · <strong>{movement.productName}</strong></dd>
+      <dt>Người thực hiện</dt><dd>{movement.changedBy ?? 'Hệ thống'}</dd>
+      <dt>Thời điểm</dt><dd>{dateTime(movement.createdAt)}</dd>
+      <dt>Lý do</dt><dd>{movement.reason || '—'}</dd>
+      <dt>Chứng từ / Tham chiếu</dt><dd>{movement.referenceCode ?? '—'}</dd>
+    </dl>
   </>;
 }
