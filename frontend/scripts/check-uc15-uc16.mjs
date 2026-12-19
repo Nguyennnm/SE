@@ -195,7 +195,8 @@ try {
 
   // 2. Full App DOM checks (UC15 + Task A1 + Task A2)
   const searchCalls = [];
-  globalThis.fetch = async (url) => {
+  const cartWrites = [];
+  globalThis.fetch = async (url, options) => {
     const u = new URL(String(url));
     const path = u.pathname;
     if (path.endsWith('/health')) return jsonRes({ dataSource: 'postgresql' });
@@ -212,6 +213,13 @@ try {
     if (path.endsWith('/brands')) return jsonRes({ success: true, data: ['ASUS', 'Apple'] });
     if (path.endsWith('/filters')) return jsonRes({ success: true, data: [] });
     if (path.endsWith('/cart')) return jsonRes({ success: true, data: { itemCount: 0, items: [] } });
+    if (path.endsWith('/cart/items') && options?.method === 'POST') {
+      cartWrites.push(JSON.parse(options.body));
+      return jsonRes({ success: true, data: { itemCount: 1, items: [] } });
+    }
+    if (path.endsWith('/promotions')) return jsonRes({ success: true, data: [{ code: 'HOME10', title: 'Home offer', description: '',
+      startsAt: '2026-12-01T00:00:00Z', endsAt: '2027-01-01T00:00:00Z', minimumSubtotal: 1000000,
+      discountType: 'percent', discountValue: 10, maxDiscount: 200000, remainingUses: null, perUserLimit: null }] });
     if (path.endsWith('/products/suggestions')) {
       const q = (u.searchParams.get('q') || '').toLowerCase();
       const matched = sampleProducts.filter((p) => p.name.toLowerCase().includes(q));
@@ -242,9 +250,23 @@ try {
   };
 
   await act(async () => root.render(React.createElement(App)));
+  await until(() => document.querySelector('.home-page .product') && document.querySelector('.home-offer code')?.textContent === 'HOME10', 'Homepage loads products and active promotions');
+  assert(document.querySelector('.home-hero img').getAttribute('src').includes('techstore-hero.webp'));
+  await act(async () => document.querySelector('.home-add-cart').click());
+  await until(() => cartWrites.length === 1 && document.querySelector('.cart-nav-button b').textContent === '1');
+  assert.deepEqual(cartWrites[0], { sku: 'PV-100001', quantity: 1 });
+  const homePhone = [...document.querySelectorAll('.home-categories > button')].find(button => button.textContent.trim() === 'Điện thoại');
+  await act(async () => homePhone.click());
+  await until(() => document.querySelector('.product-results') && searchCalls.at(-1).category === 'phone');
+  assert.equal(window.location.hash, '#/tim-kiem');
+  await act(async () => document.querySelector('.logo').click());
+  await until(() => document.querySelector('.home-page'));
+  searchCalls.length = 0;
+  await act(async () => document.querySelector('.home-hero button').click());
   await until(() => document.querySelectorAll('.product').length === 2, 'Initial UC15 list should load all products');
   assert.equal(searchCalls[0].q, '', 'UC15 mặc định mở danh sách đầy đủ, không tự lọc từ khóa laptop');
   assert(!/phong\s*v[uũ]/i.test(document.body.textContent || ''), 'Header/danh sách không chứa chữ Phong Vũ');
+  console.log('PASS homepage: product shelves, active promotion, add SKU to cart, category navigation and browse catalog.');
 
   // Pagination check (UC15)
   const page2Btn = document.querySelector('button[aria-label="Trang 2"]');
@@ -274,7 +296,7 @@ try {
   );
   await until(() => !document.querySelector('.pdp') && document.querySelector('.product-results'), 'Tìm kiếm từ trang chi tiết phải thoát trang chi tiết và hiện kết quả');
   assert.equal(searchCalls.at(-1).q, 'iphone');
-  assert.equal(window.location.hash, '', 'Hash trang chi tiết được xóa sạch sau khi tìm kiếm');
+  assert.equal(window.location.hash, '#/tim-kiem', 'Tìm kiếm điều hướng đến trang danh sách sản phẩm');
 
   // Open detail page again -> pick a suggestion from autocomplete -> navigates straight to suggested product detail
   await act(async () => document.querySelector('.product h3 button').click());
