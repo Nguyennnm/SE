@@ -140,95 +140,110 @@ export function InventoryReportSection() {
   const hasLocalFilter = Boolean(categoryFilter || brandFilter || quickFilter !== 'all' || sortBy !== 'default');
 
   return <>
-    {/* noValidate: để hệ thống tự báo lỗi ngưỡng không hợp lệ bằng tiếng Việt (sửa lỗi B008) */}
-    <form className="adm-filters" noValidate onSubmit={e => { e.preventDefault(); setPage(1); setApplied({ level, threshold, q }); }}>
-      <label>Hiển thị<select id="inventory-level" value={level} onChange={e => setLevel(e.target.value)}>
-        <option value="all">Tất cả SKU</option><option value="low">Dưới ngưỡng (sắp hết + hết)</option><option value="out">Chỉ hết hàng</option></select></label>
-      <label>Ngưỡng mặc định<input id="inventory-threshold" type="number" min={0} step={1} value={threshold} onChange={e => setThreshold(e.target.value === '' ? 0 : Number(e.target.value))}/></label>
-      <label className="adm-grow">Tìm SKU / tên sản phẩm<input id="inventory-q" value={q} placeholder="Nhập SKU, tên sản phẩm…" onChange={e => setQ(e.target.value)}/></label>
-      <button className="adm-btn adm-btn-primary" id="inventory-apply">Xem báo cáo</button>
-    </form>
-
-    <LoadState loading={loading} error={error} reload={reload}/>
-    {data && !loading && <>
-      <div className="inv-kpi-grid">
-        <div className="inv-kpi">
-          <span>Tổng số SKU</span>
+    {data && !loading && (
+      <div className="adm-metric-strip">
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label"><i className="adm-metric-dot" />Tổng số SKU</span>
           <b>{number(data.summary.skuCount)}</b>
           <small>{counts.untracked > 0 ? `${counts.untracked} SKU chưa khởi tạo kho` : '100% đã theo dõi tồn kho'}</small>
         </div>
-        <div className="inv-kpi inv-kpi-green">
-          <span>Tồn thực tế / Khả dụng</span>
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label"><i className="adm-metric-dot dot-green" />Tồn thực tế</span>
           <b>{number(data.summary.totalUnits)}</b>
           <small>Khả dụng: {number(counts.totalAvailable)} · Giữ chỗ: {number(counts.totalReserved)}</small>
         </div>
-        <div className="inv-kpi inv-kpi-purple" id="inventory-value">
-          <span>Giá trị tồn (giá bán)</span>
+        <div className="adm-metric-cell" id="inventory-value">
+          <span className="adm-metric-label"><i className="adm-metric-dot dot-purple" />Giá trị tồn (giá bán)</span>
           <b>{money(data.summary.totalValue)}</b>
-          <small>Ước tính theo giá niêm yết hiện tại</small>
+          <small>Ước tính theo giá niêm yết</small>
         </div>
-        <div className={`inv-kpi ${data.summary.outOfStock > 0 ? 'inv-kpi-red' : data.summary.lowStock > 0 ? 'inv-kpi-amber' : 'inv-kpi-green'}`}>
-          <span>Sắp hết / Hết hàng</span>
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label">
+            <i className={`adm-metric-dot ${data.summary.outOfStock > 0 ? 'dot-red' : data.summary.lowStock > 0 ? 'dot-amber' : 'dot-green'}`} />
+            Sắp hết / Hết hàng
+          </span>
           <b>{number(data.summary.lowStock)} / {number(data.summary.outOfStock)}</b>
           <small>Cần chú ý bổ sung kịp thời</small>
         </div>
       </div>
+    )}
 
-      <section className="adm-panel">
-        <div className="adm-panel-head">
-          <h2>Chi tiết tồn kho <small>({number(filteredRows.length)} SKU phù hợp)</small></h2>
-          <div className="inv-panel-actions">
-            <button className="adm-btn" id="inventory-refresh" onClick={reload}>Làm mới</button>
-            <button className="adm-btn" id="inventory-export" disabled={!filteredRows.length} onClick={() => downloadCsv('bao-cao-ton-kho.csv',
-              ['SKU', 'Sản phẩm', 'Danh mục', 'Thương hiệu', 'Tồn thực tế', 'Giữ chỗ', 'Khả dụng', 'Ngưỡng', 'Cập nhật lúc', 'Giá bán', 'Giá trị tồn', 'Mức'],
-              filteredRows.map(r => [r.sku, r.variantName || r.productName, r.category, r.brand, r.onHand, r.reserved, r.available, r.threshold, dateTime(r.lastUpdatedAt), r.unitPrice, r.stockValue, r.level]))}>Tải CSV</button>
-          </div>
+    <section className="adm-panel">
+      <div className="adm-index-tabs">
+        <div className="adm-tab-list" role="tablist" aria-label="Lọc nhanh theo mức tồn">
+          {([
+            ['all', 'Tất cả', counts.all],
+            ['ok', 'Đủ hàng', counts.ok],
+            ['low', 'Sắp hết', counts.low],
+            ['out', 'Hết hàng', counts.out],
+            ...(counts.untracked > 0 ? [['untracked', 'Chưa khởi tạo', counts.untracked] as const] : []),
+          ] as const).map(([key, label, count]) => (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={quickFilter === key}
+              key={key}
+              className={`adm-tab${quickFilter === key ? ' is-active' : ''}`}
+              onClick={() => { setQuickFilter(key); setPage(1); }}
+            >
+              {label} {data && <span className="adm-tab-count">{number(count)}</span>}
+            </button>
+          ))}
         </div>
-
-        <div className="inv-subbar">
-          <div className="inv-pill-bar" role="group" aria-label="Lọc nhanh theo mức tồn">
-            {([
-              ['all', 'Tất cả', counts.all],
-              ['ok', 'Đủ hàng', counts.ok],
-              ['low', 'Sắp hết', counts.low],
-              ['out', 'Hết hàng', counts.out],
-              ...(counts.untracked > 0 ? [['untracked', 'Chưa khởi tạo', counts.untracked] as const] : []),
-            ] as const).map(([key, label, count]) => (
-              <button
-                type="button"
-                key={key}
-                className={`inv-pill${quickFilter === key ? ' is-active' : ''}`}
-                onClick={() => { setQuickFilter(key); setPage(1); }}
-              >
-                {label} <span className="inv-pill-badge">{number(count)}</span>
-              </button>
-            ))}
-          </div>
-          <div className="inv-subbar-controls">
-            <select className="inv-select" aria-label="Lọc danh mục" value={categoryFilter} onChange={e => { setCategoryFilter(e.target.value); setPage(1); }}>
-              <option value="">Mọi danh mục</option>
-              {categories.map(c => <option key={c} value={c}>{c}</option>)}
-            </select>
-            <select className="inv-select" aria-label="Lọc thương hiệu" value={brandFilter} onChange={e => { setBrandFilter(e.target.value); setPage(1); }}>
-              <option value="">Mọi thương hiệu</option>
-              {brands.map(b => <option key={b} value={b}>{b}</option>)}
-            </select>
-            <select className="inv-select" aria-label="Sắp xếp tồn kho" value={sortBy} onChange={e => { setSortBy(e.target.value as typeof sortBy); setPage(1); }}>
-              <option value="default">Sắp xếp: Mặc định</option>
-              <option value="avail_asc">Khả dụng: Thấp → Cao</option>
-              <option value="avail_desc">Khả dụng: Cao → Thấp</option>
-              <option value="value_desc">Giá trị tồn: Cao → Thấp</option>
-              <option value="updated_desc">Cập nhật mới nhất</option>
-              <option value="sku_asc">SKU: A → Z</option>
-            </select>
-            {hasLocalFilter && (
-              <button type="button" className="inv-link-btn" onClick={() => { setCategoryFilter(''); setBrandFilter(''); setQuickFilter('all'); setSortBy('default'); setPage(1); }}>
-                Xóa lọc
-              </button>
-            )}
-          </div>
+        <div className="adm-tab-actions">
+          <button type="button" className="adm-btn" id="inventory-refresh" onClick={reload}>Làm mới</button>
+          <button type="button" className="adm-btn" id="inventory-export" disabled={!filteredRows.length} onClick={() => downloadCsv('bao-cao-ton-kho.csv',
+            ['SKU', 'Sản phẩm', 'Danh mục', 'Thương hiệu', 'Tồn thực tế', 'Giữ chỗ', 'Khả dụng', 'Ngưỡng', 'Cập nhật lúc', 'Giá bán', 'Giá trị tồn', 'Mức'],
+            filteredRows.map(r => [r.sku, r.variantName || r.productName, r.category, r.brand, r.onHand, r.reserved, r.available, r.threshold, dateTime(r.lastUpdatedAt), r.unitPrice, r.stockValue, r.level]))}>Xuất CSV</button>
         </div>
+      </div>
 
+      {/* noValidate: để hệ thống tự báo lỗi ngưỡng không hợp lệ bằng tiếng Việt (sửa lỗi B008) */}
+      <form className="inv-subbar inv-inline-form" noValidate onSubmit={e => { e.preventDefault(); setPage(1); setApplied({ level, threshold, q }); }}>
+        <label className="inv-grow">Tìm SKU / sản phẩm
+          <input id="inventory-q" type="search" value={q} placeholder="Nhập mã SKU hoặc tên sản phẩm…" onChange={e => setQ(e.target.value)}/>
+        </label>
+        <label>Mức tồn (API)
+          <select id="inventory-level" value={level} onChange={e => setLevel(e.target.value)}>
+            <option value="all">Tất cả SKU</option><option value="low">Dưới ngưỡng</option><option value="out">Chỉ hết hàng</option>
+          </select>
+        </label>
+        <label>Ngưỡng
+          <input id="inventory-threshold" className="inv-narrow-input" type="number" min={0} step={1} value={threshold}
+            onChange={e => setThreshold(e.target.value === '' ? 0 : Number(e.target.value))}/>
+        </label>
+        <label>Danh mục
+          <select aria-label="Lọc danh mục" value={categoryFilter} onChange={e => { setCategoryFilter(e.target.value); setPage(1); }}>
+            <option value="">Tất cả</option>
+            {categories.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+        <label>Thương hiệu
+          <select aria-label="Lọc thương hiệu" value={brandFilter} onChange={e => { setBrandFilter(e.target.value); setPage(1); }}>
+            <option value="">Tất cả</option>
+            {brands.map(b => <option key={b} value={b}>{b}</option>)}
+          </select>
+        </label>
+        <label>Sắp xếp
+          <select aria-label="Sắp xếp tồn kho" value={sortBy} onChange={e => { setSortBy(e.target.value as typeof sortBy); setPage(1); }}>
+            <option value="default">Mặc định</option>
+            <option value="avail_asc">Khả dụng thấp → cao</option>
+            <option value="avail_desc">Khả dụng cao → thấp</option>
+            <option value="value_desc">Giá trị tồn cao → thấp</option>
+            <option value="updated_desc">Cập nhật mới nhất</option>
+            <option value="sku_asc">SKU A → Z</option>
+          </select>
+        </label>
+        <button className="adm-btn adm-btn-primary" id="inventory-apply">Áp dụng</button>
+        {hasLocalFilter && (
+          <button type="button" className="adm-btn" onClick={() => { setCategoryFilter(''); setBrandFilter(''); setQuickFilter('all'); setSortBy('default'); setPage(1); }}>
+            Xóa lọc
+          </button>
+        )}
+      </form>
+
+      <LoadState loading={loading} error={error} reload={reload}/>
+      {data && !loading && <>
         {pageRows.length ? <>
           <div className="adm-scroll"><table className="adm-table" id="inventory-table"><thead><tr>
             <th>SKU</th><th>Sản phẩm</th><th>Danh mục / Hãng</th>
@@ -297,10 +312,10 @@ export function InventoryReportSection() {
             </div>
           </div>
         </> : <Empty>Không có SKU phù hợp bộ lọc.</Empty>}
-      </section>
-      <p className="adm-note">{data.note} Thời điểm chụp dữ liệu: {dateTime(data.snapshotAt)}.</p>
-      {historySku && <InventoryMovementDialog sku={historySku} onClose={() => setHistorySku('')}/>}
-    </>}
+      </>}
+    </section>
+    {data && <p className="adm-note">{data.note} Thời điểm chụp dữ liệu: {dateTime(data.snapshotAt)}.</p>}
+    {historySku && <InventoryMovementDialog sku={historySku} onClose={() => setHistorySku('')}/>}
   </>;
 }
 
