@@ -284,7 +284,7 @@ export default function App() {
     : `Đến ${money(maxPrice)}`;
 
   return <div className={`store${!route && !cartOpen && !catalogOpen ? ' home-store' : ''}`}>
-    <div className="announcement"><span>Thiết bị tốt. Lựa chọn thông minh.</span><span className="preview-label">{source === 'postgresql' ? 'CATALOG ĐIỆN TỬ · TỒN KHO DEMO' : source === 'mock' ? 'CHẾ ĐỘ DỮ LIỆU MẪU' : 'CATALOG ĐIỆN TỬ'}</span></div>
+    <div className="announcement"><span>Thiết bị tốt. Lựa chọn thông minh.</span></div>
     <div className={`sticky-header-shell${scrolled ? ' is-scrolled' : ''}`}>
       <header className="store-header"><div className="header-inner">
         <a className="logo" href="#" onClick={goHome}><span className="logo-symbol">t<span>•</span></span>TechStore<span className="logo-period">.</span></a>
@@ -333,7 +333,7 @@ export default function App() {
       </>}
       {!cartOpen && <section className="service-strip">{[['shield', 'Chính hãng 100%', 'An tâm về nguồn gốc'], ['truck', 'Giao hàng nhanh', 'Đồng hành mọi nơi'], ['return', 'Đổi trả thuận tiện', 'Hỗ trợ theo chính sách'], ['headphones', 'Tư vấn tận tâm', 'Lựa chọn cùng chuyên gia']].map(([icon, title, text]) => <div key={icon}><Icon name={icon} size={25}/><span><b>{title}</b><small>{text}</small></span></div>)}</section>}
     </main>
-    {!cartOpen && <footer className="site-footer container"><div><a href="#" className="footer-logo" onClick={goHome}>TechStore<span>.</span></a><p>Chọn công nghệ tốt, sống tiện nghi hơn.</p></div><span>Giá theo snapshot catalog · Tồn kho mô phỏng</span><small>© 2026 TechStore</small></footer>}
+    {!cartOpen && <footer className="site-footer container"><div><a href="#" className="footer-logo" onClick={goHome}>TechStore<span>.</span></a><p>Chọn công nghệ tốt, sống tiện nghi hơn.</p></div><small>© 2026 TechStore</small></footer>}
     {toast && <div className="toast" role="status"><Icon name="cart" size={18}/>{toast}</div>}
   </div>;
 }
