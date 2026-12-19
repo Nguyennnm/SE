@@ -5,6 +5,7 @@ import { Icon } from './Icon';
 import { HomeCategorySidebar } from './HomeCategorySidebar';
 import type { CategoryShortcut } from './CategoryMegaMenu';
 import { ProductCard } from './ProductCard';
+import { ProductCarousel } from './ProductCarousel';
 import { ProductImage } from './ProductImage';
 import './homepage.css';
 
@@ -80,7 +81,7 @@ function HomeShelf({ category, saved, onBrowse, onOpenProduct, onToggleSaved, on
     const controller = new AbortController();
     setLoading(true);
     setError(false);
-    searchProducts({ q: '', category: categoryCode, brands: [], sort: 'best_selling', inStock, page: 1, limit: 5 }, controller.signal)
+    searchProducts({ q: '', category: categoryCode, brands: [], sort: 'best_selling', inStock, page: 1, limit: 12 }, controller.signal)
       .then(result => {
         if (controller.signal.aborted) return;
         setProducts(result.items);
@@ -96,7 +97,7 @@ function HomeShelf({ category, saved, onBrowse, onOpenProduct, onToggleSaved, on
   const hasSales = availableProducts.some(product => (product.sold30d ?? 0) > 0);
   const title = category?.name ?? (hasSales ? 'Bán chạy trong 30 ngày' : 'Sản phẩm nổi bật');
   const displayProducts = !category && !hasSales && featuredAlternatives?.length
-    ? [...featuredAlternatives, ...availableProducts.filter(product => !featuredAlternatives.some(candidate => candidate.id === product.id))].slice(0, 5)
+    ? [...featuredAlternatives, ...availableProducts.filter(product => !featuredAlternatives.some(candidate => candidate.id === product.id))].slice(0, 12)
     : availableProducts;
   return <section className={`home-shelf${category ? '' : ' home-featured-shelf'}`} aria-label={title}>
     <div className="home-section-heading">
@@ -105,9 +106,11 @@ function HomeShelf({ category, saved, onBrowse, onOpenProduct, onToggleSaved, on
     </div>
     {loading ? <div className="home-load" role="status"><span className="loading-spinner" />Đang tải sản phẩm…</div>
       : error ? <div className="home-load" role="alert"><p>Không tải được sản phẩm.</p><button type="button" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>
-      : displayProducts.length ? <div className="home-products">{displayProducts.map(product => <ProductCard key={`${product.id}:${product.selectedSku ?? product.id}`}
-        product={product} saved={saved.includes(product.id)} onSave={() => onToggleSaved(product.id)}
-        onDetail={() => onOpenProduct(product)} onAddToCart={() => onAddToCart(product)} />)}</div>
+      : displayProducts.length ? <ProductCarousel label={title} itemCount={displayProducts.length}>
+        {displayProducts.map(product => <ProductCard key={`${product.id}:${product.selectedSku ?? product.id}`}
+          product={product} saved={saved.includes(product.id)} onSave={() => onToggleSaved(product.id)}
+          onDetail={() => onOpenProduct(product)} onAddToCart={() => onAddToCart(product)} />)}
+      </ProductCarousel>
       : <p className="home-load">Chưa có sản phẩm để hiển thị.</p>}
   </section>;
 }
