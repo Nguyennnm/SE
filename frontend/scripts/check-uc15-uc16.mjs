@@ -251,7 +251,10 @@ try {
 
   await act(async () => root.render(React.createElement(App)));
   await until(() => document.querySelector('.home-page .product') && document.querySelector('.home-offer code')?.textContent === 'HOME10', 'Homepage loads products and active promotions');
-  assert(document.querySelector('.home-hero img').getAttribute('src').includes('techstore-hero.webp'));
+  assert(document.querySelector('.home-hero img').getAttribute('src').includes('campaign-blue.webp'));
+  await act(async () => document.querySelector('button[aria-label="Banner tiếp theo"]').click());
+  assert(document.querySelector('.home-hero img').getAttribute('src').includes('campaign-mobile.webp'));
+  await act(async () => document.querySelector('button[aria-label="Banner trước"]').click());
   await act(async () => document.querySelector('.home-add-cart').click());
   await until(() => cartWrites.length === 1 && document.querySelector('.cart-nav-button b').textContent === '1');
   assert.deepEqual(cartWrites[0], { sku: 'PV-100001', quantity: 1 });
