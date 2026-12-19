@@ -294,6 +294,7 @@ export default function App() {
           onSelectShortcut={selectFromMenu}
           onOpenProduct={product => openDetail(product.id, product.selectedSku ?? product.variants[0]?.sku)}
           onToggleSaved={toggleSaved} onAddToCart={product => addToCart(product, 1, false)}
+          onNotify={showToast}
           onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }}/>
         : <>
       <div className="breadcrumb"><a href="#" onClick={goHome}>Trang chủ</a><Icon name="chevron" size={12}/><span>{category === 'Tất cả' ? 'Danh sách sản phẩm' : category}</span></div>

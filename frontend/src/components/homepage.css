@@ -127,14 +127,52 @@
 .home-quick { padding: 12px 14px; }
 .home-quick h2 { margin: 0 0 9px; font-size: 17px; font-weight: 790; }
 .home-quick-content { display: flex; gap: 12px; align-items: stretch; min-width: 0; }
-.home-offer { flex: 0 0 218px; min-width: 0; display: flex; gap: 9px; align-items: center; padding: 10px; border: 1px dashed #f2a985; border-radius: 9px; background: linear-gradient(120deg,#fff1de,#fff9f1); color: #a93c18; }
-.home-offer-icon { display: grid; place-items: center; flex: 0 0 42px; height: 42px; border-radius: 10px; background: #ffe1b8; color: #ba4c24; }
-.home-offer > span:nth-child(2) { display: grid; min-width: 0; gap: 4px; }
-.home-offer strong { color: #c64025; font-size: 15px; font-weight: 780; overflow-wrap: anywhere; }
-.home-offer small { color: #80563f; font-size: 10px; }
-.home-offer code { justify-self: start; color: #a94321; background: #ffe7cf; border: 1px dashed #e6a17d; padding: 3px 6px; border-radius: 4px; font-size: 10px; }
-.home-offer > svg { margin-left: auto; flex-shrink: 0; }
-.home-offer:hover { border-color: #d95a28; }
+.home-voucher-card {
+  flex: 0 0 278px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px dashed #ef9e75;
+  border-radius: 10px;
+  background: linear-gradient(125deg, #fff1de, #fff9f2);
+  color: #a93c18;
+}
+.home-voucher-card.is-expired { opacity: .68; filter: grayscale(.3); }
+.home-voucher-top { display: flex; align-items: center; gap: 9px; }
+.home-voucher-info { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.home-voucher-info strong { color: #c63d20; font-size: 15px; font-weight: 800; line-height: 1.25; }
+.home-voucher-info small { color: #80563f; font-size: 11px; }
+.home-voucher-detail {
+  display: inline-flex; align-items: center; gap: 2px;
+  font-size: 11px; font-weight: 700; color: #b5451d; white-space: nowrap;
+}
+.home-voucher-detail:hover { text-decoration: underline; }
+.home-voucher-timer {
+  display: inline-flex; align-items: center; gap: 5px;
+  align-self: flex-start;
+  padding: 3px 8px; border-radius: 999px;
+  background: #ffe3c4; color: #9c3814;
+  font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.home-voucher-actions { display: flex; align-items: center; gap: 7px; margin-top: auto; }
+.home-voucher-code {
+  flex: 1; min-width: 0;
+  padding: 5px 8px; border-radius: 6px;
+  background: #fff; border: 1px dashed #e69d76;
+  color: #a93c18; font-size: 11.5px; font-weight: 760; letter-spacing: .04em;
+  text-align: center;
+}
+.home-voucher-copy {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 10px; border: 0; border-radius: 6px;
+  background: #d94c15; color: #fff;
+  font-size: 11.5px; font-weight: 730; white-space: nowrap;
+}
+.home-voucher-copy:hover:enabled { background: #ba3b0b; }
+.home-voucher-copy.is-copied { background: #1c7c4e; }
+.home-offer-icon { display: grid; place-items: center; flex: 0 0 38px; height: 38px; border-radius: 9px; background: #ffe1b8; color: #ba4c24; }
 .home-shortcuts { display: grid; flex: 1; min-width: 0; grid-auto-flow: column; grid-auto-columns: minmax(98px, 1fr); gap: 7px; overflow-x: auto; scrollbar-width: thin; }
 .home-shortcut { min-width: 0; border: 0; border-radius: 9px; background: #f5f8fe; color: var(--home-ink); display: flex; flex-direction: column; gap: 5px; align-items: center; justify-content: center; padding: 7px 4px 8px; font-size: 11px; font-weight: 680; text-align: center; }
 .home-shortcut:hover { background: #e8f0ff; color: var(--home-blue); }
@@ -323,7 +361,7 @@
   .home-categories { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); max-height: none; }
   .home-categories h2, .home-category-state, .home-categories > .home-category-all { grid-column: 1/-1; }
   .home-quick-content { flex-wrap: wrap; }
-  .home-offer { flex-basis: 100%; min-height: 78px; }
+  .home-voucher-card { flex-basis: 100%; }
   .home-shortcuts { flex-basis: 100%; grid-auto-columns: minmax(93px,1fr); padding-bottom: 3px; scrollbar-width: none; }
   .home-shortcuts::-webkit-scrollbar { display: none; }
 }
@@ -355,7 +393,7 @@
   .home-quick { padding: 10px; }
   .home-quick h2 { font-size: 16px; }
   .home-quick-content { gap: 8px; }
-  .home-offer { min-height: 66px; padding: 8px; }
+  .home-voucher-card { padding: 9px 10px; }
   .home-shortcut { padding-inline: 3px; }
   .home-section-heading { padding: 10px 9px; gap: 6px; }
   .home-shelf-filters { padding: 0 9px 9px; gap: 7px; }

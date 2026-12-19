@@ -4,6 +4,7 @@ import { getActivePromotions, type Promotion } from '../services/promotionApi';
 import { categoryIcons, fetchCategoryFilters, priceBands, type CategoryFilterData } from '../utils/categoryFilters';
 import { Icon } from './Icon';
 import { HomeCategorySidebar } from './HomeCategorySidebar';
+import { HomeVoucherCard } from './HomeVoucherCard';
 import type { CategoryShortcut } from './CategoryMegaMenu';
 import { ProductCard } from './ProductCard';
 import { ProductCarousel } from './ProductCarousel';
@@ -20,6 +21,7 @@ interface Props {
   onOpenProduct: (product: Product) => void;
   onToggleSaved: (id: string) => void;
   onAddToCart: (product: Product) => Promise<void>;
+  onNotify?: (message: string) => void;
   onRetryCategories: () => void;
 }
 
@@ -218,7 +220,7 @@ function HomeShelf({ category, priceCeiling, saved, onBrowse, onSelectShortcut, 
   </section>;
 }
 
-export function HomePage({ categories, categorySource, priceCeiling, onSelectShortcut, onRetryCategories, ...actions }: Props) {
+export function HomePage({ categories, categorySource, priceCeiling, onSelectShortcut, onNotify, onRetryCategories, ...actions }: Props) {
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [categoryProducts, setCategoryProducts] = useState<Record<string, Product[]>>({});
   const rememberShelf = useCallback((code: string, products: Product[]) => {
@@ -274,11 +276,12 @@ export function HomePage({ categories, categorySource, priceCeiling, onSelectSho
     <section className="home-quick" aria-label="Mua sắm nhanh">
       <h2>Mua sắm nhanh</h2>
       <div className="home-quick-content">
-        {featuredPromotion && <a href="#/khuyen-mai" className="home-offer">
-          <span className="home-offer-icon"><Icon name="tag" size={24} /></span>
-          <span><strong>{promotionLabel(featuredPromotion)}</strong><small>Đơn từ {money(featuredPromotion.minimumSubtotal)}</small><code>{featuredPromotion.code}</code></span>
-          <Icon name="chevron" size={15} />
-        </a>}
+        {featuredPromotion && (
+          <HomeVoucherCard
+            promotion={featuredPromotion}
+            onCopied={code => onNotify?.(`Đã sao chép mã khuyến mãi ${code}.`)}
+          />
+        )}
         <div className="home-shortcuts">
           {categories.map(category => {
             const product = categoryProducts[category.code]?.find(item => item.imageUrl);
