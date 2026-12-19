@@ -17,6 +17,8 @@ interface Props {
   categorySource: string;
   priceCeiling: number | null;
   saved: string[];
+  recentlyViewed: Product[];
+  onClearRecentlyViewed: () => void;
   onBrowse: (category?: Category) => void;
   onSelectShortcut: (category: Category | null, shortcut?: CategoryShortcut) => void;
   onOpenProduct: (product: Product) => void;
@@ -221,7 +223,7 @@ function HomeShelf({ category, priceCeiling, saved, onBrowse, onSelectShortcut, 
   </section>;
 }
 
-export function HomePage({ categories, categorySource, priceCeiling, onSelectShortcut, onNotify, onRetryCategories, ...actions }: Props) {
+export function HomePage({ categories, categorySource, priceCeiling, recentlyViewed, onClearRecentlyViewed, onSelectShortcut, onNotify, onRetryCategories, ...actions }: Props) {
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [categoryProducts, setCategoryProducts] = useState<Record<string, Product[]>>({});
   const rememberShelf = useCallback((code: string, products: Product[]) => {
@@ -300,5 +302,31 @@ export function HomePage({ categories, categorySource, priceCeiling, onSelectSho
     <HomeShelf {...actions} priceCeiling={priceCeiling} onSelectShortcut={onSelectShortcut} featuredAlternatives={featuredAlternatives} />
     <HomeBrandShowcase onSelectBrand={brand => onSelectShortcut(null, { kind: 'brand', value: brand })} />
     {shelfCategories.map(category => <HomeShelf key={category.code} category={category} priceCeiling={priceCeiling} onSelectShortcut={onSelectShortcut} {...actions} onLoaded={rememberShelf} />)}
+
+    {recentlyViewed.length > 0 && (
+      <section className="home-shelf home-recent-shelf" aria-label="Sản phẩm đã xem gần đây">
+        <div className="home-section-heading">
+          <div className="home-shelf-title">
+            <span className="home-section-icon"><Icon name="history" size={19} /></span>
+            <h2>Sản phẩm đã xem gần đây</h2>
+          </div>
+          <button type="button" className="home-clear-history" onClick={onClearRecentlyViewed}>
+            <Icon name="trash" size={14} /> Xóa lịch sử
+          </button>
+        </div>
+        <ProductCarousel label="Sản phẩm đã xem gần đây" itemCount={recentlyViewed.length}>
+          {recentlyViewed.map(product => (
+            <ProductCard
+              key={`recent:${product.id}:${product.selectedSku ?? product.id}`}
+              product={product}
+              saved={actions.saved.includes(product.id)}
+              onSave={() => actions.onToggleSaved(product.id)}
+              onDetail={() => actions.onOpenProduct(product)}
+              onAddToCart={() => actions.onAddToCart(product)}
+            />
+          ))}
+        </ProductCarousel>
+      </section>
+    )}
   </div>;
 }

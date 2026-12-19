@@ -47,9 +47,10 @@ export interface ProductPageProps {
   onBack: () => void;
   onCategory: (categoryName: string) => void;
   onAddToCart: (product: Product, quantity: number, buyNow: boolean) => void;
+  onViewed?: (product: Product) => void;
 }
 
-export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpenProduct, onBack, onCategory, onAddToCart }: ProductPageProps) {
+export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpenProduct, onBack, onCategory, onAddToCart, onViewed }: ProductPageProps) {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; status: number } | null>(null);
@@ -83,6 +84,11 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
     getSimilarProducts(product, controller.signal).then(items => { if (!controller.signal.aborted) setSimilar(items); }).catch(() => undefined);
     return () => controller.abort();
   }, [product?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!product) return;
+    onViewed?.(product);
+  }, [product, onViewed]);
 
   useEffect(() => { setImageIndex(0); setQuantity(1); }, [product?.selectedSku]);
 

@@ -13,6 +13,7 @@ import { Icon } from './components/Icon';
 import { ProductArt } from './components/ProductArt';
 import { HomePage } from './components/HomePage';
 import { AccountMenu } from './components/account/AccountMenu';
+import { clearRecentlyViewed, getRecentlyViewed, recordRecentlyViewed } from './utils/recentlyViewed';
 
 
 const money = (n: number | null) => n == null ? 'Chưa có giá' : new Intl.NumberFormat('vi-VN').format(n) + '₫';
@@ -51,6 +52,7 @@ export default function App() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
   const [saved, setSaved] = useState<string[]>([]);
+  const [recentlyViewed, setRecentlyViewed] = useState<Product[]>(() => getRecentlyViewed());
   const [route, setRoute] = useState<ProductRoute>(parseRoute);
   const [cartOpen, setCartOpen] = useState(() => window.location.hash === '#/gio-hang');
   const [catalogOpen, setCatalogOpen] = useState(() => window.location.hash === catalogHash);
@@ -270,6 +272,12 @@ export default function App() {
     search('');
   };
   const toggleSaved = (id: string) => setSaved(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id]);
+  const handleProductViewed = useCallback((product: Product) => {
+    setRecentlyViewed(recordRecentlyViewed(product));
+  }, []);
+  const handleClearRecentlyViewed = useCallback(() => {
+    setRecentlyViewed(clearRecentlyViewed());
+  }, []);
   const filterCount = brands.length + Number(category !== 'Tất cả') + Number(priceFilterActive) + Number(inStock) + specKeys.reduce((sum, key) => sum + (specs[key]?.length ?? 0), 0);
   const priceLabel = minPrice > 0
     ? `${money(minPrice)}${maxPriceActive ? ` – ${money(maxPrice)}` : ' trở lên'}`
@@ -289,8 +297,10 @@ export default function App() {
         onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }} onSelect={selectFromMenu}/>
     </div>
     <main className={`container ${cartOpen ? 'cart-main' : ''}`}>
-      {route ? <ProductPage productId={route.productId} sku={route.sku} saved={id => saved.includes(id)} onSave={toggleSaved} onSkuChange={changeDetailSku} onOpenProduct={openDetail} onBack={closeDetail} onCategory={name => { exitToList(); reset(); changeCategory(name); search(''); }} onAddToCart={addToCart}/> : cartOpen ? <CartPage token={cartToken} onCountChange={setCartCount} onContinueShopping={closeCart} onOpenProduct={openDetail}/> : !catalogOpen ?
-        <HomePage categories={categoryOptions} categorySource={source} priceCeiling={priceCeiling} saved={saved} onBrowse={browseFromHome}
+      {route ? <ProductPage productId={route.productId} sku={route.sku} saved={id => saved.includes(id)} onSave={toggleSaved} onSkuChange={changeDetailSku} onOpenProduct={openDetail} onBack={closeDetail} onCategory={name => { exitToList(); reset(); changeCategory(name); search(''); }} onAddToCart={addToCart} onViewed={handleProductViewed}/> : cartOpen ? <CartPage token={cartToken} onCountChange={setCartCount} onContinueShopping={closeCart} onOpenProduct={openDetail}/> : !catalogOpen ?
+        <HomePage categories={categoryOptions} categorySource={source} priceCeiling={priceCeiling} saved={saved}
+          recentlyViewed={recentlyViewed} onClearRecentlyViewed={handleClearRecentlyViewed}
+          onBrowse={browseFromHome}
           onSelectShortcut={selectFromMenu}
           onOpenProduct={product => openDetail(product.id, product.selectedSku ?? product.variants[0]?.sku)}
           onToggleSaved={toggleSaved} onAddToCart={product => addToCart(product, 1, false)}
