@@ -85,7 +85,8 @@ try {
   const brand = text => [...document.querySelectorAll('.brand-choices label')].find(label => label.textContent.trim() === text)?.querySelector('input');
   await until(() => nav('Laptop'));
   const slider = document.querySelector('input[aria-label="Giá tối đa"]');
-  const rangeResponse = await originalFetch('http://localhost:5000/api/products/price-range');
+  const apiBase = (process.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/$/, '');
+  const rangeResponse = await originalFetch(`${apiBase}/products/price-range`);
   const range = (await rangeResponse.json()).data;
   assert.equal(slider.min, '0'); assert.equal(Number(slider.max), range.max); assert.equal(Number(slider.value), range.max);
   await act(async () => {
@@ -119,6 +120,37 @@ try {
   assert([...document.querySelectorAll('.spec-filter summary')].some(el => el.textContent === 'Dung lượng SSD'));
   assert(!document.querySelector('.active-filters')?.textContent.includes('8 GB'));
   console.log('PASS screen: category-specific brands/specs, incompatible selections cleared, technical query and filter chips.');
+
+  // Mega menu previews must use the hovered/selected category without changing the active search.
+  const menuOption = label => [...document.querySelectorAll('.mega-options button')].find(button => button.textContent.trim() === label);
+  const menuCategory = label => [...document.querySelectorAll('.mega-category')].find(button => button.textContent.trim() === label);
+  const openMenu = async () => { await act(async () => document.querySelector('.mega-trigger').click()); };
+  const searchRequest = predicate => actualCalls.some(url => url.includes('/products/search?') && predicate(new URL(url).searchParams));
+  await openMenu();
+  await until(() => menuOption('ASUS'));
+  const laptopFacetCalls = actualCalls.filter(url => url.includes('/brands?category=laptop')).length;
+  await act(async () => menuCategory('Điện thoại').click());
+  await until(() => menuOption('OPPO') && !menuOption('ASUS'));
+  assert(document.querySelector('.brand-choices').textContent.includes('ASUS'));
+  await act(async () => menuCategory('Laptop').click());
+  await until(() => menuOption('ASUS'));
+  assert.equal(actualCalls.filter(url => url.includes('/brands?category=laptop')).length, laptopFacetCalls);
+  await act(async () => menuOption('ASUS').click());
+  await until(() => brand('ASUS')?.checked && !document.querySelector('.mega-panel'));
+  assert(searchRequest(params => params.get('category') === 'laptop' && params.get('brand') === 'ASUS'));
+  await openMenu();
+  await until(() => menuOption('15 – 20 triệu'));
+  await act(async () => menuOption('15 – 20 triệu').click());
+  await until(() => searchRequest(params => params.get('category') === 'laptop' && params.get('minPrice') === '15000000' && params.get('maxPrice') === '20000000' && !params.has('brand')));
+  assert.equal(document.querySelector('input[aria-label="Giá tối thiểu"]').value, '15000000');
+  assert.equal(document.querySelector('input[aria-label="Giá tối đa"]').value, '20000000');
+  await openMenu();
+  await until(() => menuOption('16 GB'));
+  await act(async () => menuOption('16 GB').click());
+  await until(() => searchRequest(params => params.get('category') === 'laptop' && params.get('ram') === '16' && !params.has('minPrice') && !params.has('maxPrice')));
+  assert.equal(document.querySelector('input[aria-label="Giá tối thiểu"]').value, '0');
+  console.log('PASS mega menu: independent category preview, cache reuse, brand, technical and price shortcuts.');
+
   // Exercise the actual screen and API: each card opens its exact SKU, and
   // selecting another SKU updates price/specs/stock/image without another fetch.
   dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };

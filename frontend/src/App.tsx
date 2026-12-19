@@ -8,6 +8,7 @@ import { ProductCard } from './components/ProductCard';
 import { SearchBox } from './components/SearchBox';
 import { TechnicalFilters } from './components/TechnicalFilters';
 import { PriceFilter } from './components/PriceFilter';
+import { CategoryMegaMenu, type CategoryShortcut } from './components/CategoryMegaMenu';
 import { Icon } from './components/Icon';
 import { ProductArt } from './components/ProductArt';
 import { AccountMenu } from './components/account/AccountMenu';
@@ -56,6 +57,7 @@ export default function App() {
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const openedFromList = useRef(false);
   const resultsRef = useRef<HTMLElement>(null);
+  const scrollFromMenu = useRef(false);
 
   const [items, setItems] = useState<Product[]>([]);
   const [total, setTotal] = useState(0);
@@ -126,6 +128,13 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
+  useEffect(() => {
+    if (!route && !cartOpen && scrollFromMenu.current) {
+      scrollFromMenu.current = false;
+      resultsRef.current?.querySelector('h2')?.focus({ preventScroll: true });
+      resultsRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }
+  }, [route, cartOpen, searchNonce]);
   const showToast = useCallback((message: string) => { setToast(message); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3500); }, []);
   // Lời chào sau khi đăng nhập (kèm thông báo gộp giỏ khách nếu có).
   useEffect(() => {
@@ -188,7 +197,10 @@ export default function App() {
     setMaxPrice(maximum !== null && priceCeiling !== null && maximum >= priceCeiling ? null : maximum);
     setPage(1);
   };
-  const changeCategory = (value: string) => { setCategory(value); setBrands([]); setSpecs({}); setBrandOptions([]); setFacetGroups([]); setPage(1); };
+  const changeCategory = (value: string) => {
+    setCategory(value); setBrands([]); setSpecs({}); setPage(1);
+    if (value !== category) { setBrandOptions([]); setFacetGroups([]); }
+  };
   const toggleSpec = (key: SpecKey, value: string) => { setSpecs(old => ({ ...old, [key]: old[key]?.includes(value) ? old[key]!.filter(v => v !== value) : [...(old[key] ?? []), value] })); setPage(1); };
   const search = (value: string) => {
     if (route || cartOpen) exitToList();
@@ -220,6 +232,15 @@ export default function App() {
     reset();
     search('');
   };
+  const selectFromMenu = (nextCategory: Category | null, shortcut?: CategoryShortcut) => {
+    reset();
+    changeCategory(nextCategory?.name ?? 'Tất cả');
+    if (shortcut?.kind === 'brand') setBrands([shortcut.value]);
+    if (shortcut?.kind === 'spec') setSpecs({ [shortcut.key]: [shortcut.value] });
+    if (shortcut?.kind === 'price') changePrice(shortcut.minimum, shortcut.maximum);
+    scrollFromMenu.current = true;
+    search('');
+  };
   const toggleSaved = (id: string) => setSaved(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id]);
   const filterCount = brands.length + Number(category !== 'Tất cả') + Number(priceFilterActive) + Number(inStock) + specKeys.reduce((sum, key) => sum + (specs[key]?.length ?? 0), 0);
   const priceLabel = minPrice > 0
@@ -235,13 +256,14 @@ export default function App() {
       <button className={`saved-button ${savedOnly ? 'is-active' : ''}`} aria-pressed={savedOnly} onClick={toggleSavedView}><Icon name="heart"/><span>Đã lưu</span><b>{saved.length}</b></button>
       <AccountMenu/>
     </div></header>
-    <nav className="category-nav" aria-label="Danh mục"><div className="container nav-inner">{categories.map((c, i) => <button key={c} className={category === c ? 'nav-active' : ''} onClick={() => { reset(); changeCategory(c); search(''); }}>{i === 0 && <Icon name="grid" size={16}/>} {c === 'Tất cả' ? 'Tất cả danh mục' : c}</button>)}<a className="nav-promotion-link" href="#/khuyen-mai">Khuyến mãi</a><span className="nav-help"><Icon name="shield" size={15}/> An tâm chọn công nghệ</span></div></nav>
+    <CategoryMegaMenu categories={categoryOptions} categorySource={source} selectedCode={categoryCode} priceCeiling={priceCeiling}
+      onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }} onSelect={selectFromMenu}/>
     <main className={`container ${cartOpen ? 'cart-main' : ''}`}>
       {route ? <ProductPage productId={route.productId} sku={route.sku} saved={id => saved.includes(id)} onSave={toggleSaved} onSkuChange={changeDetailSku} onOpenProduct={openDetail} onBack={closeDetail} onCategory={name => { exitToList(); reset(); changeCategory(name); search(''); }} onAddToCart={addToCart}/> : cartOpen ? <CartPage token={cartToken} onCountChange={setCartCount} onContinueShopping={closeCart} onOpenProduct={openDetail}/> : <>
       <div className="breadcrumb"><a href="#" onClick={goHome}>Trang chủ</a><Icon name="chevron" size={12}/><span>{category === 'Tất cả' ? 'Danh sách sản phẩm' : category}</span></div>
       <section className="campaign"><div className="campaign-copy"><span className="campaign-label"><span/> TECHNOLOGY FOR EVERYDAY</span><h1>Công nghệ đúng gu.<br/><span>Hiệu năng đúng nhu cầu.</span></h1><p>Từ góc học tập đến bàn làm việc, tìm thiết bị dành riêng cho bạn.</p><button onClick={() => { reset(); search(''); }}>Khám phá bộ sưu tập <Icon name="arrow" size={17}/></button></div><div className="campaign-art"><span className="orbit orbit-one"/><span className="orbit orbit-two"/><ProductArt color="#79a7f2" name="Laptop"/><div className="floating-tag"><Icon name="spark" size={16}/><span>Cho mọi ý tưởng lớn</span></div></div><span className="campaign-index">01 / EVERYDAY ESSENTIALS</span></section>
       <section ref={resultsRef} className="search-results" aria-labelledby="results-title">
-        <div className="results-heading"><div><div className="section-label">KHÁM PHÁ & LỰA CHỌN</div><h2 id="results-title">{savedOnly ? 'Sản phẩm đã lưu' : query ? <>Kết quả cho “<span>{query}</span>”</> : category === 'Tất cả' ? 'Khám phá sản phẩm' : category}{!error && <span className="result-count">{total}</span>}</h2><p>Tìm thiết bị phù hợp, theo cách của bạn.</p></div><div className="popular-searches"><span>Gợi ý cho bạn</span>{['laptop', 'MacBook', 'iPhone'].map(term => <button key={term} onClick={() => { reset(); search(term); }}>{term}<Icon name="arrow" size={12}/></button>)}</div></div>
+        <div className="results-heading"><div><div className="section-label">KHÁM PHÁ & LỰA CHỌN</div><h2 id="results-title" tabIndex={-1}>{savedOnly ? 'Sản phẩm đã lưu' : query ? <>Kết quả cho “<span>{query}</span>”</> : category === 'Tất cả' ? 'Khám phá sản phẩm' : category}{!error && <span className="result-count">{total}</span>}</h2><p>Tìm thiết bị phù hợp, theo cách của bạn.</p></div><div className="popular-searches"><span>Gợi ý cho bạn</span>{['laptop', 'MacBook', 'iPhone'].map(term => <button key={term} onClick={() => { reset(); search(term); }}>{term}<Icon name="arrow" size={12}/></button>)}</div></div>
         <div className="catalog-layout">
           <aside className={`filter-panel ${filtersOpen ? 'mobile-open' : ''}`} aria-label="Bộ lọc sản phẩm"><div className="filter-title"><h3><Icon name="filter" size={18}/>Bộ lọc</h3><button onClick={reset}>Xóa tất cả</button></div>
             <fieldset><legend>Danh mục</legend>{categories.map(c => <label className="filter-choice" key={c}><input type="radio" name="category" checked={category === c} onChange={() => changeCategory(c)}/><span>{c}</span></label>)}</fieldset>
