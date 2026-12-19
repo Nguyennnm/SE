@@ -109,6 +109,9 @@ export function OrderTrackingPage({ orderCode, historyMode = false }: { orderCod
             {cancelling ? 'Đang hủy...' : 'Hủy đơn hàng'}
           </button>
         </form>}
+        {(detail.status === 'confirmed' || detail.status === 'completed') && <Notice kind="info">
+          Đơn hàng đã được cửa hàng xác nhận nên không thể tự hủy. Nếu cần hủy hoặc thay đổi, vui lòng liên hệ cửa hàng để được hỗ trợ.
+        </Notice>}
         <h2 className="order-section-title">Giao dịch thanh toán</h2>
         {detail.paymentTransactions.length ? <div className="order-items">
           {detail.paymentTransactions.map(transaction => <div className="order-item order-payment-item" key={transaction.transactionCode}>
