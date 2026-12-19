@@ -38,4 +38,34 @@ export const env = {
   SESSION_HOURS: Number(process.env.SESSION_HOURS) || 12,
   // Mô phỏng email: trả mã đặt lại mật khẩu về giao diện (chỉ khi không phải production)
   DEMO_EMAIL: process.env.DEMO_EMAIL !== 'false' && process.env.NODE_ENV !== 'production',
+
+  AI_ENABLED: process.env.AI_ENABLED === 'true',
+  AI_PROVIDER: process.env.AI_PROVIDER || 'gemini',
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
+
+  AI_CHAT_MODEL: process.env.AI_CHAT_MODEL || 'gemini-helium',
+  AI_CHAT_FALLBACK_MODEL: process.env.AI_CHAT_FALLBACK_MODEL || 'gemini-3.5-flash-lite',
+  AI_EMBEDDING_MODEL: process.env.AI_EMBEDDING_MODEL || 'gemini-embedding-2',
+  AI_EMBEDDING_DIMENSIONS: Number(process.env.AI_EMBEDDING_DIMENSIONS || 1536),
+
+  AI_RETRIEVAL_TOP_K: Number(process.env.AI_RETRIEVAL_TOP_K || 20),
+  AI_CONTEXT_TOP_K: Number(process.env.AI_CONTEXT_TOP_K || 5),
+  AI_RRF_K: Number(process.env.AI_RRF_K || 60),
+  AI_EMBEDDING_BATCH_SIZE: Number(process.env.AI_EMBEDDING_BATCH_SIZE || 32),
+
+  AI_MEMORY_WINDOW: Number(process.env.AI_MEMORY_WINDOW || 10),
+  AI_AGENT_ENABLED: process.env.AI_AGENT_ENABLED === 'true',
+  AI_MAX_TOOL_CALLS: Number(process.env.AI_MAX_TOOL_CALLS || 5),
+
+  AI_WEB_SEARCH_ENABLED: process.env.AI_WEB_SEARCH_ENABLED === 'true',
+  AI_WEB_SEARCH_PROVIDER: process.env.AI_WEB_SEARCH_PROVIDER || 'tavily',
+  TAVILY_API_KEY: process.env.TAVILY_API_KEY || '',
+  AI_WEB_SEARCH_MAX_CALLS: Number(process.env.AI_WEB_SEARCH_MAX_CALLS || 1),
+  AI_WEB_SEARCH_TIMEOUT_MS: Number(process.env.AI_WEB_SEARCH_TIMEOUT_MS || 30000),
+
+  AI_REQUEST_TIMEOUT_MS: Number(process.env.AI_REQUEST_TIMEOUT_MS || 20000),
+  AI_MAX_OUTPUT_TOKENS: Number(process.env.AI_MAX_OUTPUT_TOKENS || 1200),
+  AI_MAX_MESSAGE_LENGTH: Number(process.env.AI_MAX_MESSAGE_LENGTH || 2000),
+  AI_RATE_LIMIT_PER_MINUTE: Number(process.env.AI_RATE_LIMIT_PER_MINUTE || 10),
+  AI_LOGGING_ENABLED: process.env.AI_LOGGING_ENABLED === 'true',
 };
