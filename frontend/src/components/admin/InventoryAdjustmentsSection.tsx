@@ -184,18 +184,23 @@ function RequestDetailDialog({
   );
 }
 
-export function InventoryAdjustmentsSection() {
-  const user = useSessionUser();
-  const canRequest = hasPermission(user, 'inventory:adjust:request');
-  const canApprove = hasPermission(user, 'inventory:adjust:approve');
-  const canApply = hasPermission(user, 'inventory:adjust:apply');
-  const canViewHistory = hasPermission(user, 'inventory:history');
-  const canLookupStock = hasPermission(user, 'inventory:alerts:read', 'inventory:alerts:manage');
-
-  const initialSku = readHashParam('sku');
+function CreateAdjustmentSheet({
+  canLookupStock,
+  initialSku,
+  initialDelta,
+  onClose,
+  onCreated,
+}: {
+  canLookupStock: boolean;
+  initialSku: string;
+  initialDelta: string;
+  onClose: () => void;
+  onCreated: (created: InventoryAdjustmentRequest) => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [sku, setSku] = useState(initialSku);
   const [inputMode, setInputMode] = useState<'delta' | 'counted'>('delta');
-  const [quantityDelta, setQuantityDelta] = useState(() => readHashParam('delta'));
+  const [quantityDelta, setQuantityDelta] = useState(initialDelta);
   const [countedOnHand, setCountedOnHand] = useState('');
   const [reason, setReason] = useState('');
   const [evidenceBasis, setEvidenceBasis] = useState('');
@@ -205,21 +210,13 @@ export function InventoryAdjustmentsSection() {
   const [browseOpen, setBrowseOpen] = useState(false);
   const [browseQuery, setBrowseQuery] = useState('');
   const [browsePage, setBrowsePage] = useState(1);
-
-  const [query, setQuery] = useState('');
-  const [appliedQuery, setAppliedQuery] = useState('');
-  const [status, setStatus] = useState('all');
-  const [page, setPage] = useState(1);
   const [saving, setSaving] = useState(false);
-  const [workingId, setWorkingId] = useState('');
-  const [detailRequest, setDetailRequest] = useState<InventoryAdjustmentRequest | null>(null);
-  const [pendingAction, setPendingAction] = useState<{ request: InventoryAdjustmentRequest; action: 'approve' | 'apply' } | null>(null);
-  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
+  const [formError, setFormError] = useState('');
 
-  const requests = useLoad(
-    () => getInventoryAdjustmentRequests({ q: appliedQuery, status, page, pageSize: PAGE_SIZE }),
-    [appliedQuery, status, page]
-  );
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (el && !el.open) el.showModal();
+  }, []);
 
   const browseList = useLoad(
     () => (browseOpen && canLookupStock
@@ -231,7 +228,7 @@ export function InventoryAdjustmentsSection() {
   // Live SKU lookup & stock preview while typing
   useEffect(() => {
     const trimmed = sku.trim();
-    if (!canRequest || !canLookupStock || trimmed.length < 2) {
+    if (!canLookupStock || trimmed.length < 2) {
       setSkuSuggestions([]);
       if (!trimmed) setSelectedStock(null);
       return;
@@ -250,7 +247,7 @@ export function InventoryAdjustmentsSection() {
         });
     }, 240);
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [sku, canRequest, canLookupStock]);
+  }, [sku, canLookupStock]);
 
   // Sync delta automatically when in 'counted' mode
   useEffect(() => {
@@ -262,9 +259,6 @@ export function InventoryAdjustmentsSection() {
     }
   }, [inputMode, countedOnHand, selectedStock]);
 
-  if (!canRequest && !canApprove && !canApply) return <p className="adm-muted">Bạn không có quyền điều chỉnh tồn kho.</p>;
-
-  const refresh = () => requests.reload();
   const numericDelta = quantityDelta.trim() !== '' && /^-?\d+$/.test(quantityDelta.trim()) ? Number(quantityDelta.trim()) : null;
   const projectedPreview = selectedStock && numericDelta !== null ? selectedStock.onHand + numericDelta : null;
   const previewInvalid = Boolean(
@@ -284,7 +278,7 @@ export function InventoryAdjustmentsSection() {
   const submitRequest = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSaving(true);
-    setFeedback(null);
+    setFormError('');
     try {
       const created = await createInventoryAdjustmentRequest({
         sku: sku.trim(),
@@ -292,25 +286,220 @@ export function InventoryAdjustmentsSection() {
         reason,
         evidenceBasis,
       });
-      setFeedback({ kind: 'success', message: `Đã gửi yêu cầu #${created.id} cho SKU ${created.sku}; tồn kho chưa thay đổi và đang chờ quản lý duyệt.` });
-      setSku('');
-      setQuantityDelta('');
-      setCountedOnHand('');
-      setReason('');
-      setEvidenceBasis('');
-      setSelectedStock(null);
-      setSkuSuggestions([]);
-      setAppliedQuery('');
-      setQuery('');
-      setStatus('all');
-      setPage(1);
-      refresh();
+      onCreated(created);
     } catch (error) {
-      setFeedback({ kind: 'error', message: errorMessage(error) });
+      setFormError(errorMessage(error));
     } finally {
       setSaving(false);
     }
   };
+
+  const isDirty = Boolean(sku || quantityDelta || countedOnHand || reason || evidenceBasis);
+
+  return (
+    <dialog ref={dialogRef} className="inv-dialog inv-dialog-sheet" aria-labelledby="adj-create-title"
+      onCancel={event => { event.preventDefault(); if (!saving) onClose(); }}>
+      <div className="inv-dialog-head">
+        <h2 id="adj-create-title">Tạo yêu cầu điều chỉnh tồn kho</h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {canLookupStock && (
+            <button type="button" className="inv-link-btn" onClick={() => setBrowseOpen(open => !open)}>
+              {browseOpen ? 'Ẩn bảng SKU' : 'Duyệt bảng SKU'}
+            </button>
+          )}
+          <button type="button" className="inv-link-btn" disabled={saving} onClick={onClose}>Đóng</button>
+        </div>
+      </div>
+
+      <form noValidate onSubmit={submitRequest}>
+        <div className="inv-dialog-body">
+          <p className="adm-note" style={{ margin: 0 }}>
+            Yêu cầu mới chỉ ghi nhận đề xuất và chưa làm thay đổi tồn kho thực tế cho tới khi quản lý phê duyệt và áp dụng.
+          </p>
+
+          {formError && <Notice kind="error">{formError}</Notice>}
+
+          {browseOpen && canLookupStock && (
+            <div className="inv-browse-drawer">
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input type="search" value={browseQuery} placeholder="Lọc nhanh SKU / tên sản phẩm…"
+                  style={{ flex: 1, minWidth: 180, height: 34, padding: '0 10px', border: '1px solid #d1d5db', borderRadius: 8 }}
+                  onChange={e => { setBrowseQuery(e.target.value); setBrowsePage(1); }}/>
+                <button type="button" className="inv-link-btn" onClick={() => browseList.reload()}>Làm mới</button>
+              </div>
+              <LoadState loading={browseList.loading} error={browseList.error} reload={browseList.reload}/>
+              {browseList.data && !browseList.loading && (
+                browseList.data.settings.length ? <>
+                  <div className="adm-scroll" style={{ maxHeight: 220 }}><table className="adm-table"><thead><tr>
+                    <th>SKU</th><th>Sản phẩm</th><th className="num">Tồn</th><th className="num">Khả dụng</th><th>Chọn</th>
+                  </tr></thead><tbody>{browseList.data.settings.map(item => (
+                    <tr key={item.sku}>
+                      <td><span className="inv-sku-code">{item.sku}</span></td>
+                      <td>{item.productName}</td>
+                      <td className="num">{item.tracked ? number(item.onHand) : '—'}</td>
+                      <td className="num">{item.tracked ? number(item.available) : '—'}</td>
+                      <td>
+                        <button type="button" className="inv-link-btn inv-link-btn-primary" disabled={!item.tracked}
+                          onClick={() => pickSkuItem(item)}>{item.tracked ? 'Chọn' : 'Chưa có tồn'}</button>
+                      </td>
+                    </tr>
+                  ))}</tbody></table></div>
+                  {browseList.data.pagination.totalPages > 1 && (
+                    <div className="inv-pager" style={{ padding: '8px 0 0', background: 'transparent' }}>
+                      <span>Trang {browseList.data.pagination.page}/{browseList.data.pagination.totalPages}</span>
+                      <div className="inv-pager-controls">
+                        <button type="button" className="inv-page-btn" disabled={browsePage <= 1} onClick={() => setBrowsePage(p => p - 1)}>Trước</button>
+                        <button type="button" className="inv-page-btn" disabled={browsePage >= browseList.data.pagination.totalPages} onClick={() => setBrowsePage(p => p + 1)}>Sau</button>
+                      </div>
+                    </div>
+                  )}
+                </> : <Empty>Không tìm thấy SKU phù hợp.</Empty>
+              )}
+            </div>
+          )}
+
+          <div className="inv-adjust-form">
+            <div className="inv-mode-switch" role="group" aria-label="Chế độ nhập số lượng điều chỉnh">
+              <button type="button" aria-pressed={inputMode === 'delta'} onClick={() => setInputMode('delta')}>
+                Nhập chênh lệch (+ / −)
+              </button>
+              <button type="button" aria-pressed={inputMode === 'counted'} onClick={() => {
+                setInputMode('counted');
+                if (selectedStock && countedOnHand === '') setCountedOnHand(String(selectedStock.onHand));
+              }}>
+                Nhập số lượng thực tế kiểm kê
+              </button>
+            </div>
+
+            <label className="inv-sku-picker">
+              SKU / tìm sản phẩm
+              <input id="adjustment-sku" value={sku} maxLength={180} required autoComplete="off"
+                placeholder="Nhập SKU hoặc tên sản phẩm để chọn nhanh…"
+                onFocus={() => setSkuDropdownOpen(true)}
+                onBlur={() => window.setTimeout(() => setSkuDropdownOpen(false), 160)}
+                onChange={event => { setSku(event.target.value); setSkuDropdownOpen(true); }}/>
+              {skuDropdownOpen && skuSuggestions.length > 0 && (
+                <div className="inv-sku-dropdown" role="listbox" aria-label="Gợi ý SKU">
+                  {skuSuggestions.map(item => (
+                    <button key={item.sku} type="button" className="inv-sku-option"
+                      onMouseDown={event => {
+                        event.preventDefault();
+                        pickSkuItem(item);
+                      }}>
+                      <span><strong>{item.sku}</strong><small>{item.productName}</small></span>
+                      <span className={`inv-status-pill ${item.tracked ? 'inv-status-ok' : 'inv-status-untracked'}`}>
+                        {item.tracked ? `Tồn ${number(item.onHand)}` : 'Chưa có tồn'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </label>
+
+            {inputMode === 'delta' ? (
+              <label>
+                Số lượng thay đổi (+ nhập / − giảm)
+                <input id="adjustment-delta" type="number" step={1} required value={quantityDelta}
+                  placeholder="Ví dụ: 10 hoặc -2"
+                  onChange={event => setQuantityDelta(event.target.value)}/>
+              </label>
+            ) : (
+              <label>
+                Số lượng thực tế kiểm kê {selectedStock ? `(hiện trên sổ: ${number(selectedStock.onHand)})` : '(chọn SKU trước)'}
+                <input id="adjustment-delta" type="number" min={selectedStock?.reserved ?? 0} step={1} required
+                  value={countedOnHand}
+                  placeholder={selectedStock ? `Tối thiểu ${selectedStock.reserved}` : 'Chọn SKU để tự tính chênh lệch'}
+                  onChange={event => setCountedOnHand(event.target.value)}/>
+              </label>
+            )}
+
+            {selectedStock && (
+              <div className={`inv-sku-preview${previewInvalid ? ' is-invalid' : ''}`}>
+                <strong>{selectedStock.productName}</strong>
+                <div className="inv-sku-preview-row">
+                  <span>Tồn thực tế: <strong>{number(selectedStock.onHand)}</strong></span>
+                  <span>Giữ chỗ: <strong>{number(selectedStock.reserved)}</strong></span>
+                  <span>Khả dụng: <strong>{number(selectedStock.available)}</strong></span>
+                </div>
+                {numericDelta !== null && projectedPreview !== null && (
+                  <div>
+                    Chênh lệch: <strong>{numericDelta > 0 ? `+${number(numericDelta)}` : number(numericDelta)}</strong> ·
+                    Tồn dự kiến: <strong>{number(projectedPreview)}</strong>
+                    {previewInvalid && ' — Không hợp lệ (thấp hơn 0 hoặc hàng giữ chỗ)'}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <label>
+              Lý do điều chỉnh
+              <input id="adjustment-reason" value={reason} maxLength={500} required
+                placeholder="Mô tả nguyên nhân điều chỉnh…"
+                onChange={event => setReason(event.target.value)}/>
+            </label>
+
+            <div className="inv-reason-chips">
+              <span>Lý do mẫu:</span>
+              {QUICK_REASONS.map(item => (
+                <button key={item} type="button" className="inv-preset-btn" onClick={() => setReason(item)}>{item}</button>
+              ))}
+            </div>
+
+            <label>
+              Căn cứ đối chiếu
+              <input id="adjustment-basis" value={evidenceBasis} maxLength={500} required
+                placeholder="Ví dụ: Biên bản kiểm kê số KK-2026-01"
+                onChange={event => setEvidenceBasis(event.target.value)}/>
+            </label>
+          </div>
+        </div>
+
+        <div className="inv-dialog-foot">
+          {isDirty && (
+            <button type="button" className="adm-btn" disabled={saving} style={{ marginRight: 'auto' }} onClick={() => {
+              setSku(''); setQuantityDelta(''); setCountedOnHand(''); setReason(''); setEvidenceBasis(''); setSelectedStock(null); setFormError('');
+            }}>Xóa form</button>
+          )}
+          <button type="button" className="adm-btn" disabled={saving} onClick={onClose}>Hủy</button>
+          <button className="adm-btn adm-btn-primary" id="adjustment-submit" disabled={saving || previewInvalid}>
+            {saving ? 'Đang gửi…' : 'Gửi quản lý phê duyệt'}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+export function InventoryAdjustmentsSection() {
+  const user = useSessionUser();
+  const canRequest = hasPermission(user, 'inventory:adjust:request');
+  const canApprove = hasPermission(user, 'inventory:adjust:approve');
+  const canApply = hasPermission(user, 'inventory:adjust:apply');
+  const canViewHistory = hasPermission(user, 'inventory:history');
+  const canLookupStock = hasPermission(user, 'inventory:alerts:read', 'inventory:alerts:manage');
+
+  const initialSku = readHashParam('sku');
+  const initialDelta = readHashParam('delta');
+  const [createOpen, setCreateOpen] = useState(() => Boolean(canRequest && initialSku));
+  const [draftInit, setDraftInit] = useState({ sku: initialSku, delta: initialDelta });
+
+  const [query, setQuery] = useState('');
+  const [appliedQuery, setAppliedQuery] = useState('');
+  const [status, setStatus] = useState('all');
+  const [page, setPage] = useState(1);
+  const [workingId, setWorkingId] = useState('');
+  const [detailRequest, setDetailRequest] = useState<InventoryAdjustmentRequest | null>(null);
+  const [pendingAction, setPendingAction] = useState<{ request: InventoryAdjustmentRequest; action: 'approve' | 'apply' } | null>(null);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
+
+  const requests = useLoad(
+    () => getInventoryAdjustmentRequests({ q: appliedQuery, status, page, pageSize: PAGE_SIZE }),
+    [appliedQuery, status, page]
+  );
+
+  if (!canRequest && !canApprove && !canApply) return <p className="adm-muted">Bạn không có quyền điều chỉnh tồn kho.</p>;
+
+  const refresh = () => requests.reload();
 
   const executeAction = async (id: string, action: 'approve' | 'apply') => {
     setWorkingId(id);
@@ -379,228 +568,112 @@ export function InventoryAdjustmentsSection() {
     {feedback && <Notice kind={feedback.kind}>{feedback.message}</Notice>}
 
     {requests.data && (
-      <div className="inv-kpi-grid">
-        <div className="inv-kpi inv-kpi-amber">
-          <span>Chờ quản lý duyệt</span>
+      <div className="adm-metric-strip">
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label">
+            <span className="adm-metric-dot dot-amber" />
+            Chờ quản lý duyệt
+          </span>
           <b>{number(pendingCount)}</b>
           <small>Yêu cầu mới cần kiểm tra</small>
         </div>
-        <div className="inv-kpi">
-          <span>Đã duyệt · chờ áp dụng</span>
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label">
+            <span className="adm-metric-dot" />
+            Đã duyệt · chờ áp dụng
+          </span>
           <b>{number(approvedCount)}</b>
           <small>Sẵn sàng cập nhật tồn kho</small>
         </div>
-        <div className="inv-kpi inv-kpi-green">
-          <span>Đã áp dụng hoàn tất</span>
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label">
+            <span className="adm-metric-dot dot-green" />
+            Đã áp dụng hoàn tất
+          </span>
           <b>{number(appliedCount)}</b>
           <small>Đã ghi sổ biến động kho</small>
         </div>
-        <div className="inv-kpi inv-kpi-slate">
-          <span>Tổng số yêu cầu</span>
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label">
+            <span className="adm-metric-dot dot-slate" />
+            Tổng số yêu cầu
+          </span>
           <b>{number(totalCount)}</b>
           <small>Toàn bộ phiếu trong phạm vi xem</small>
         </div>
       </div>
     )}
 
-    {canRequest && <section className="adm-panel">
-      <div className="adm-panel-head">
-        <h2>Gửi yêu cầu điều chỉnh tồn kho</h2>
-        {canLookupStock && (
-          <button type="button" className="inv-link-btn" onClick={() => setBrowseOpen(open => !open)}>
-            {browseOpen ? 'Ẩn bảng chọn SKU' : 'Duyệt bảng SKU để chọn'}
-          </button>
-        )}
-      </div>
-      <p className="adm-note">Tìm nhanh theo SKU hoặc tên sản phẩm, chọn nhập trực tiếp mức thay đổi (+/−) hoặc nhập số lượng thực tế đã kiểm kê.</p>
-      <div className="inv-form-wrap">
-      <form className="inv-adjust-form" noValidate onSubmit={submitRequest}>
-        {browseOpen && canLookupStock && (
-          <div className="inv-browse-drawer">
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input type="search" value={browseQuery} placeholder="Lọc nhanh SKU / tên sản phẩm…"
-                style={{ flex: 1, minWidth: 200, height: 34 }}
-                onChange={e => { setBrowseQuery(e.target.value); setBrowsePage(1); }}/>
-              <button type="button" className="inv-link-btn" onClick={() => browseList.reload()}>Làm mới</button>
-            </div>
-            <LoadState loading={browseList.loading} error={browseList.error} reload={browseList.reload}/>
-            {browseList.data && !browseList.loading && (
-              browseList.data.settings.length ? <>
-                <div className="adm-scroll" style={{ maxHeight: 240 }}><table className="adm-table"><thead><tr>
-                  <th>SKU</th><th>Sản phẩm</th><th className="num">Tồn</th><th className="num">Giữ chỗ</th><th className="num">Khả dụng</th><th>Chọn</th>
-                </tr></thead><tbody>{browseList.data.settings.map(item => (
-                  <tr key={item.sku}>
-                    <td><span className="inv-sku-code">{item.sku}</span></td>
-                    <td>{item.productName}</td>
-                    <td className="num">{item.tracked ? number(item.onHand) : '—'}</td>
-                    <td className="num">{item.tracked ? number(item.reserved) : '—'}</td>
-                    <td className="num">{item.tracked ? number(item.available) : '—'}</td>
-                    <td>
-                      <button type="button" className="inv-link-btn inv-link-btn-primary" disabled={!item.tracked}
-                        onClick={() => pickSkuItem(item)}>{item.tracked ? 'Chọn SKU' : 'Chưa có tồn'}</button>
-                    </td>
-                  </tr>
-                ))}</tbody></table></div>
-                {browseList.data.pagination.totalPages > 1 && (
-                  <div className="inv-pager" style={{ marginTop: 4, paddingTop: 8 }}>
-                    <span>Trang {browseList.data.pagination.page}/{browseList.data.pagination.totalPages}</span>
-                    <div className="inv-pager-controls">
-                      <button type="button" className="inv-page-btn" disabled={browsePage <= 1} onClick={() => setBrowsePage(p => p - 1)}>Trước</button>
-                      <button type="button" className="inv-page-btn" disabled={browsePage >= browseList.data.pagination.totalPages} onClick={() => setBrowsePage(p => p + 1)}>Sau</button>
-                    </div>
-                  </div>
-                )}
-              </> : <Empty>Không tìm thấy SKU phù hợp.</Empty>
-            )}
-          </div>
-        )}
-
-        <div className="inv-mode-switch" role="group" aria-label="Chế độ nhập số lượng điều chỉnh">
-          <button type="button" aria-pressed={inputMode === 'delta'} onClick={() => setInputMode('delta')}>
-            Nhập chênh lệch (+ / −)
-          </button>
-          <button type="button" aria-pressed={inputMode === 'counted'} onClick={() => {
-            setInputMode('counted');
-            if (selectedStock && countedOnHand === '') setCountedOnHand(String(selectedStock.onHand));
-          }}>
-            Nhập số lượng thực tế kiểm kê
-          </button>
-        </div>
-
-        <label className="inv-sku-picker">
-          SKU / tìm sản phẩm
-          <input id="adjustment-sku" value={sku} maxLength={180} required autoComplete="off"
-            placeholder="Nhập SKU hoặc tên sản phẩm để chọn nhanh…"
-            onFocus={() => setSkuDropdownOpen(true)}
-            onBlur={() => window.setTimeout(() => setSkuDropdownOpen(false), 160)}
-            onChange={event => { setSku(event.target.value); setSkuDropdownOpen(true); }}/>
-          {skuDropdownOpen && skuSuggestions.length > 0 && (
-            <div className="inv-sku-dropdown" role="listbox" aria-label="Gợi ý SKU">
-              {skuSuggestions.map(item => (
-                <button key={item.sku} type="button" className="inv-sku-option"
-                  onMouseDown={event => {
-                    event.preventDefault();
-                    pickSkuItem(item);
-                  }}>
-                  <span><strong>{item.sku}</strong><small>{item.productName}</small></span>
-                  <span className={`inv-status-pill ${item.tracked ? 'inv-status-ok' : 'inv-status-untracked'}`}>
-                    {item.tracked ? `Tồn ${number(item.onHand)}` : 'Chưa có tồn'}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )}
-        </label>
-
-        {inputMode === 'delta' ? (
-          <label>
-            Số lượng thay đổi (+ nhập / − giảm)
-            <input id="adjustment-delta" type="number" step={1} required value={quantityDelta}
-              placeholder="Ví dụ: 10 hoặc -2"
-              onChange={event => setQuantityDelta(event.target.value)}/>
-          </label>
-        ) : (
-          <label>
-            Số lượng thực tế kiểm kê {selectedStock ? `(hiện trên sổ: ${number(selectedStock.onHand)})` : '(chọn SKU trước)'}
-            <input id="adjustment-delta" type="number" min={selectedStock?.reserved ?? 0} step={1} required
-              value={countedOnHand}
-              placeholder={selectedStock ? `Tối thiểu ${selectedStock.reserved}` : 'Chọn SKU để tự tính chênh lệch'}
-              onChange={event => setCountedOnHand(event.target.value)}/>
-          </label>
-        )}
-
-        {selectedStock && (
-          <div className={`inv-sku-preview${previewInvalid ? ' is-invalid' : ''}`}>
-            <span><strong>{selectedStock.productName}</strong></span>
-            <span>Tồn thực tế: <strong>{number(selectedStock.onHand)}</strong></span>
-            <span>Đang giữ chỗ: <strong>{number(selectedStock.reserved)}</strong></span>
-            <span>Khả dụng: <strong>{number(selectedStock.available)}</strong></span>
-            {numericDelta !== null && projectedPreview !== null && (
-              <span>
-                Chênh lệch: <strong>{numericDelta > 0 ? `+${number(numericDelta)}` : number(numericDelta)}</strong> ·
-                Dự kiến: <strong>{number(projectedPreview)}</strong>
-                {previewInvalid && ' — Không hợp lệ (thấp hơn 0 hoặc hàng giữ chỗ)'}
-              </span>
-            )}
-          </div>
-        )}
-
-        <label>
-          Lý do điều chỉnh
-          <input id="adjustment-reason" value={reason} maxLength={500} required
-            placeholder="Mô tả nguyên nhân điều chỉnh…"
-            onChange={event => setReason(event.target.value)}/>
-        </label>
-
-        <label>
-          Căn cứ đối chiếu
-          <input id="adjustment-basis" value={evidenceBasis} maxLength={500} required
-            placeholder="Ví dụ: Biên bản kiểm kê số KK-2026-01"
-            onChange={event => setEvidenceBasis(event.target.value)}/>
-        </label>
-
-        <div className="inv-reason-chips">
-          <span>Lý do mẫu:</span>
-          {QUICK_REASONS.map(item => (
-            <button key={item} type="button" className="inv-preset-btn" onClick={() => setReason(item)}>{item}</button>
+    <section className="adm-panel">
+      <div className="adm-index-tabs">
+        <div className="adm-tab-list" role="tablist" aria-label="Lọc trạng thái yêu cầu điều chỉnh">
+          {([
+            ['all', 'Tất cả', totalCount],
+            ['pending', 'Chờ duyệt', pendingCount],
+            ['approved', 'Đã duyệt', approvedCount],
+            ['applied', 'Đã áp dụng', appliedCount],
+          ] as const).map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={status === key}
+              className={`adm-tab${status === key ? ' is-active' : ''}`}
+              onClick={() => { setStatus(key); setPage(1); }}
+            >
+              {label}
+              <span className="adm-tab-count">{number(count)}</span>
+            </button>
           ))}
         </div>
 
-        <div className="inv-adjust-submit-row">
-          {(sku || quantityDelta || countedOnHand || reason || evidenceBasis) && (
-            <button type="button" className="adm-btn" disabled={saving} onClick={() => {
-              setSku(''); setQuantityDelta(''); setCountedOnHand(''); setReason(''); setEvidenceBasis(''); setSelectedStock(null);
-            }}>Xóa form</button>
-          )}
-          <button className="adm-btn adm-btn-primary" id="adjustment-submit" disabled={saving || previewInvalid}>
-            {saving ? 'Đang gửi…' : 'Gửi quản lý phê duyệt'}
-          </button>
-        </div>
-      </form>
-      </div>
-    </section>}
-
-    <section className="adm-panel">
-      <div className="adm-panel-head">
-        <h2>Danh sách yêu cầu điều chỉnh tồn kho</h2>
-        <div className="inv-panel-actions">
-          <button className="adm-btn" id="adjustment-refresh" onClick={refresh}>Làm mới</button>
-          <button className="adm-btn" disabled={!requests.data?.requests.length} onClick={() => requests.data && downloadCsv(
+        <div className="adm-tab-actions">
+          <button type="button" className="adm-btn" id="adjustment-refresh" onClick={refresh}>Làm mới</button>
+          <button type="button" className="adm-btn" disabled={!requests.data?.requests.length} onClick={() => requests.data && downloadCsv(
             `dieu-chinh-ton-kho_trang-${requests.data.pagination.page}.csv`,
             ['Mã YC', 'SKU', 'Sản phẩm', 'Thay đổi', 'Tồn lúc YC', 'Tồn dự kiến', 'Lý do', 'Căn cứ', 'Người gửi', 'Trạng thái', 'Người duyệt', 'Người áp dụng', 'Thời điểm YC'],
             requests.data.requests.map(r => [r.id, r.sku, r.productName, r.quantityDelta, r.stockBeforeRequest, r.projectedOnHand, r.reason, r.evidenceBasis, r.requester, statusLabels[r.status], r.approvedBy ?? '', r.appliedBy ?? '', dateTime(r.requestedAt)])
           )}>Tải CSV</button>
+          {canRequest && (
+            <button type="button" className="adm-btn adm-btn-primary" id="adjustment-open-create" onClick={() => {
+              setDraftInit({ sku: '', delta: '' });
+              setCreateOpen(true);
+            }}>
+              <Icon name="plus" size={14} /> Tạo yêu cầu điều chỉnh
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="inv-pill-bar" role="group" aria-label="Lọc trạng thái yêu cầu">
-        {([
-          ['all', 'Tất cả', totalCount],
-          ['pending', 'Chờ duyệt', pendingCount],
-          ['approved', 'Đã duyệt', approvedCount],
-          ['applied', 'Đã áp dụng', appliedCount],
-        ] as const).map(([key, label, count]) => (
-          <button key={key} type="button" className={`inv-pill${status === key ? ' is-active' : ''}`}
-            onClick={() => { setStatus(key); setPage(1); }}>
-            {label} <span className="inv-pill-badge">{number(count)}</span>
-          </button>
-        ))}
+      <div className="inv-subbar">
+        <form className="inv-inline-form" noValidate onSubmit={event => {
+          event.preventDefault();
+          setAppliedQuery(query.trim());
+          setPage(1);
+        }}>
+          <label className="inv-grow">
+            Tìm SKU / sản phẩm / lý do
+            <input id="adjustment-query" value={query} maxLength={180}
+              placeholder="Nhập SKU, tên sản phẩm, lý do hoặc căn cứ…"
+              onChange={event => {
+                const next = event.target.value;
+                setQuery(next);
+                if (!next.trim() && appliedQuery) { setAppliedQuery(''); setPage(1); }
+              }}/>
+          </label>
+          <label>
+            Trạng thái
+            <select id="adjustment-status" value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}>
+              <option value="all">Tất cả</option><option value="pending">Chờ duyệt</option>
+              <option value="approved">Đã duyệt</option><option value="applied">Đã áp dụng</option>
+            </select>
+          </label>
+          <button className="adm-btn adm-btn-primary" id="adjustment-search">Tra cứu</button>
+          {appliedQuery && (
+            <button type="button" className="adm-btn" onClick={() => { setQuery(''); setAppliedQuery(''); setPage(1); }}>Xóa lọc</button>
+          )}
+        </form>
       </div>
-
-      <form className="adm-filters" noValidate onSubmit={event => {
-        event.preventDefault();
-        setAppliedQuery(query.trim());
-        setPage(1);
-      }}>
-        <label className="adm-grow">Tìm SKU / sản phẩm / lý do<input id="adjustment-query" value={query} maxLength={180}
-          placeholder="Nhập SKU, tên sản phẩm, lý do hoặc căn cứ…"
-          onChange={event => setQuery(event.target.value)}/></label>
-        <label>Trạng thái<select id="adjustment-status" value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}>
-          <option value="all">Tất cả</option><option value="pending">Chờ duyệt</option>
-          <option value="approved">Đã duyệt</option><option value="applied">Đã áp dụng</option>
-        </select></label>
-        <button className="adm-btn adm-btn-primary" id="adjustment-search">Tra cứu</button>
-      </form>
 
       <LoadState loading={requests.loading} error={requests.error} reload={requests.reload}/>
       {requests.data && !requests.loading && <>
@@ -662,6 +735,27 @@ export function InventoryAdjustmentsSection() {
         </div>}
       </>}
     </section>
+
+    {createOpen && canRequest && (
+      <CreateAdjustmentSheet
+        canLookupStock={canLookupStock}
+        initialSku={draftInit.sku}
+        initialDelta={draftInit.delta}
+        onClose={() => setCreateOpen(false)}
+        onCreated={created => {
+          setCreateOpen(false);
+          setFeedback({
+            kind: 'success',
+            message: `Đã gửi yêu cầu #${created.id} cho SKU ${created.sku}; tồn kho chưa thay đổi và đang chờ quản lý duyệt.`,
+          });
+          setAppliedQuery('');
+          setQuery('');
+          setStatus('all');
+          setPage(1);
+          refresh();
+        }}
+      />
+    )}
 
     {detailRequest && !pendingAction && (
       <RequestDetailDialog
