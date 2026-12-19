@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   getInventoryMovementHistory, getInventoryReport, getOrderStatusReport, getProductReport, getSalesReport, statusLabel,
 } from '../../services/reportApi';
 import { dateOnly, dateTime, downloadCsv, money, number, useSessionUser } from '../account/ui';
 import { Empty, LoadState, PeriodPicker, Stat, lastDays, useLoad } from './shared';
 import { hasPermission } from '../../services/session';
+import './inventory-admin.css';
 
 // UC49 — Báo cáo bán hàng và doanh thu
 export function SalesReportSection() {
@@ -75,46 +76,219 @@ export function ProductReportSection() {
   </>;
 }
 
-// UC51 — Báo cáo tồn kho
+// UC33 · UC51 — Xem và quản lý mức tồn kho
 export function InventoryReportSection() {
   const user = useSessionUser();
   const canViewHistory = hasPermission(user, 'inventory:history');
+  const canAdjust = hasPermission(user, 'inventory:adjust:request', 'inventory:adjust:approve', 'inventory:adjust:apply');
+  const canAlerts = hasPermission(user, 'inventory:alerts:read', 'inventory:alerts:manage');
   const [historySku, setHistorySku] = useState('');
   const [level, setLevel] = useState('all');
   const [threshold, setThreshold] = useState(5);
   const [q, setQ] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [brandFilter, setBrandFilter] = useState('');
+  const [quickFilter, setQuickFilter] = useState<'all' | 'ok' | 'low' | 'out' | 'untracked'>('all');
+  const [sortBy, setSortBy] = useState<'default' | 'avail_asc' | 'avail_desc' | 'value_desc' | 'updated_desc' | 'sku_asc'>('default');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [applied, setApplied] = useState({ level: 'all', threshold: 5, q: '' });
   const { data, error, loading, reload } = useLoad(() => getInventoryReport(applied), [applied.level, applied.threshold, applied.q]);
+
+  const categories = useMemo(
+    () => Array.from(new Set((data?.rows ?? []).map(r => r.category).filter(Boolean))).sort(),
+    [data?.rows],
+  );
+  const brands = useMemo(
+    () => Array.from(new Set((data?.rows ?? []).map(r => r.brand).filter(Boolean))).sort(),
+    [data?.rows],
+  );
+
+  const counts = useMemo(() => {
+    const rows = data?.rows ?? [];
+    let ok = 0; let low = 0; let out = 0; let untracked = 0; let totalReserved = 0; let totalAvailable = 0;
+    for (const r of rows) {
+      totalReserved += r.reserved;
+      totalAvailable += r.available;
+      if (!r.tracked) untracked += 1;
+      if (r.level === 'out') out += 1;
+      else if (r.level === 'low') low += 1;
+      else ok += 1;
+    }
+    return { all: rows.length, ok, low, out, untracked, totalReserved, totalAvailable };
+  }, [data?.rows]);
+
+  const filteredRows = useMemo(() => {
+    let rows = data?.rows ?? [];
+    if (categoryFilter) rows = rows.filter(r => r.category === categoryFilter);
+    if (brandFilter) rows = rows.filter(r => r.brand === brandFilter);
+    if (quickFilter === 'untracked') rows = rows.filter(r => !r.tracked);
+    else if (quickFilter !== 'all') rows = rows.filter(r => r.level === quickFilter);
+    if (sortBy === 'default') return rows;
+    const sorted = [...rows];
+    if (sortBy === 'avail_asc') sorted.sort((a, b) => a.available - b.available);
+    else if (sortBy === 'avail_desc') sorted.sort((a, b) => b.available - a.available);
+    else if (sortBy === 'value_desc') sorted.sort((a, b) => b.stockValue - a.stockValue);
+    else if (sortBy === 'updated_desc') sorted.sort((a, b) => Date.parse(b.lastUpdatedAt ?? '') - Date.parse(a.lastUpdatedAt ?? ''));
+    else if (sortBy === 'sku_asc') sorted.sort((a, b) => a.sku.localeCompare(b.sku));
+    return sorted;
+  }, [data?.rows, categoryFilter, brandFilter, quickFilter, sortBy]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageRows = filteredRows.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const hasLocalFilter = Boolean(categoryFilter || brandFilter || quickFilter !== 'all' || sortBy !== 'default');
+
   return <>
     {/* noValidate: để hệ thống tự báo lỗi ngưỡng không hợp lệ bằng tiếng Việt (sửa lỗi B008) */}
-    <form className="adm-filters" noValidate onSubmit={e => { e.preventDefault(); setApplied({ level, threshold, q }); }}>
+    <form className="adm-filters" noValidate onSubmit={e => { e.preventDefault(); setPage(1); setApplied({ level, threshold, q }); }}>
       <label>Hiển thị<select id="inventory-level" value={level} onChange={e => setLevel(e.target.value)}>
         <option value="all">Tất cả SKU</option><option value="low">Dưới ngưỡng (sắp hết + hết)</option><option value="out">Chỉ hết hàng</option></select></label>
       <label>Ngưỡng mặc định<input id="inventory-threshold" type="number" min={0} step={1} value={threshold} onChange={e => setThreshold(e.target.value === '' ? 0 : Number(e.target.value))}/></label>
-      <label>Tìm SKU / tên<input id="inventory-q" value={q} onChange={e => setQ(e.target.value)}/></label>
+      <label className="adm-grow">Tìm SKU / tên sản phẩm<input id="inventory-q" value={q} placeholder="Nhập SKU, tên sản phẩm…" onChange={e => setQ(e.target.value)}/></label>
       <button className="adm-btn adm-btn-primary" id="inventory-apply">Xem báo cáo</button>
     </form>
+
     <LoadState loading={loading} error={error} reload={reload}/>
     {data && !loading && <>
-      <div className="adm-stats">
-        <Stat label="Số SKU" value={number(data.summary.skuCount)}/>
-        <Stat label="Tổng tồn" value={number(data.summary.totalUnits)}/>
-        <Stat id="inventory-value" label="Giá trị tồn (giá bán)" value={money(data.summary.totalValue)}/>
-        <Stat label="Sắp hết / Hết hàng" value={`${data.summary.lowStock} / ${data.summary.outOfStock}`}/>
+      <div className="inv-kpi-grid">
+        <div className="inv-kpi">
+          <span>Tổng số SKU</span>
+          <b>{number(data.summary.skuCount)}</b>
+          <small>{counts.untracked > 0 ? `${counts.untracked} SKU chưa khởi tạo kho` : '100% đã theo dõi tồn kho'}</small>
+        </div>
+        <div className="inv-kpi inv-kpi-green">
+          <span>Tồn thực tế / Khả dụng</span>
+          <b>{number(data.summary.totalUnits)}</b>
+          <small>Khả dụng: {number(counts.totalAvailable)} · Giữ chỗ: {number(counts.totalReserved)}</small>
+        </div>
+        <div className="inv-kpi inv-kpi-purple" id="inventory-value">
+          <span>Giá trị tồn (giá bán)</span>
+          <b>{money(data.summary.totalValue)}</b>
+          <small>Ước tính theo giá niêm yết hiện tại</small>
+        </div>
+        <div className={`inv-kpi ${data.summary.outOfStock > 0 ? 'inv-kpi-red' : data.summary.lowStock > 0 ? 'inv-kpi-amber' : 'inv-kpi-green'}`}>
+          <span>Sắp hết / Hết hàng</span>
+          <b>{number(data.summary.lowStock)} / {number(data.summary.outOfStock)}</b>
+          <small>Cần chú ý bổ sung kịp thời</small>
+        </div>
       </div>
+
+      <div className="inv-pill-bar" role="group" aria-label="Lọc nhanh theo mức tồn">
+        {([
+          ['all', 'Tất cả', counts.all],
+          ['ok', 'Đủ hàng', counts.ok],
+          ['low', 'Sắp hết', counts.low],
+          ['out', 'Hết hàng', counts.out],
+          ...(counts.untracked > 0 ? [['untracked', 'Chưa khởi tạo', counts.untracked] as const] : []),
+        ] as const).map(([key, label, count]) => (
+          <button
+            type="button"
+            key={key}
+            className={`inv-pill${quickFilter === key ? ' is-active' : ''}`}
+            onClick={() => { setQuickFilter(key); setPage(1); }}
+          >
+            {label} <span className="inv-pill-badge">{number(count)}</span>
+          </button>
+        ))}
+      </div>
+
       <section className="adm-panel">
-        <div className="adm-panel-head"><h2>Chi tiết tồn kho</h2>
-          <button className="adm-btn" id="inventory-refresh" onClick={reload}>Làm mới</button>
-          <button className="adm-btn" id="inventory-export" disabled={!data.rows.length} onClick={() => downloadCsv('bao-cao-ton-kho.csv',
-            ['SKU', 'Sản phẩm', 'Danh mục', 'Thương hiệu', 'Tồn thực tế', 'Giữ chỗ', 'Khả dụng', 'Ngưỡng', 'Cập nhật lúc', 'Giá bán', 'Giá trị tồn', 'Mức'],
-            data.rows.map(r => [r.sku, r.variantName || r.productName, r.category, r.brand, r.onHand, r.reserved, r.available, r.threshold, dateTime(r.lastUpdatedAt), r.unitPrice, r.stockValue, r.level]))}>Tải CSV</button></div>
-        {data.rows.length ? <div className="adm-scroll"><table className="adm-table" id="inventory-table"><thead><tr><th>SKU</th><th>Sản phẩm</th><th>Danh mục</th><th className="num">Tồn</th><th className="num">Giữ chỗ</th><th className="num">Khả dụng</th><th className="num">Ngưỡng</th><th>Cập nhật lúc</th><th className="num">Giá trị tồn</th><th>Mức</th>{canViewHistory && <th>Lịch sử</th>}</tr></thead>
-          <tbody>{data.rows.slice(0, 300).map(r => <tr key={r.sku} className={`lv-${r.level}`}><td>{r.sku}</td><td>{r.variantName || r.productName}</td><td>{r.category}</td><td className="num">{r.onHand}</td><td className="num">{r.reserved}</td><td className="num">{r.available}</td><td className="num">{r.threshold}</td>
-            <td>{dateTime(r.lastUpdatedAt)}</td><td className="num">{money(r.stockValue)}</td>
-            <td>{r.level === 'out' ? <span className="adm-tag adm-tag-bad">Hết hàng</span> : r.level === 'low' ? <span className="adm-tag adm-tag-warn">Sắp hết</span> : <span className="adm-tag">Đủ</span>}{!r.tracked && <span className="adm-tag">Chưa khởi tạo</span>}</td>
-            {canViewHistory && <td><button className="adm-btn" onClick={() => setHistorySku(r.sku)}>Biến động</button></td>}</tr>)}</tbody></table></div>
-          : <Empty>Không có SKU phù hợp bộ lọc.</Empty>}
-        {data.rows.length > 300 && <p className="adm-note">Đang hiển thị 300/{data.rows.length} dòng — tải CSV để xem đầy đủ.</p>}
+        <div className="adm-panel-head">
+          <h2>Chi tiết tồn kho <small>({number(filteredRows.length)} SKU phù hợp)</small></h2>
+          <div className="inv-panel-actions">
+            <select aria-label="Lọc danh mục" value={categoryFilter} onChange={e => { setCategoryFilter(e.target.value); setPage(1); }} style={{ height: 34, borderRadius: 8, border: '1px solid #d6dde8', padding: '0 8px', fontSize: 12.5 }}>
+              <option value="">Mọi danh mục</option>
+              {categories.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+            <select aria-label="Lọc thương hiệu" value={brandFilter} onChange={e => { setBrandFilter(e.target.value); setPage(1); }} style={{ height: 34, borderRadius: 8, border: '1px solid #d6dde8', padding: '0 8px', fontSize: 12.5 }}>
+              <option value="">Mọi thương hiệu</option>
+              {brands.map(b => <option key={b} value={b}>{b}</option>)}
+            </select>
+            <select aria-label="Sắp xếp tồn kho" value={sortBy} onChange={e => { setSortBy(e.target.value as typeof sortBy); setPage(1); }} style={{ height: 34, borderRadius: 8, border: '1px solid #d6dde8', padding: '0 8px', fontSize: 12.5 }}>
+              <option value="default">Sắp xếp: Mặc định</option>
+              <option value="avail_asc">Khả dụng: Thấp → Cao</option>
+              <option value="avail_desc">Khả dụng: Cao → Thấp</option>
+              <option value="value_desc">Giá trị tồn: Cao → Thấp</option>
+              <option value="updated_desc">Cập nhật mới nhất</option>
+              <option value="sku_asc">SKU: A → Z</option>
+            </select>
+            {hasLocalFilter && (
+              <button type="button" className="inv-link-btn" onClick={() => { setCategoryFilter(''); setBrandFilter(''); setQuickFilter('all'); setSortBy('default'); setPage(1); }}>
+                Xóa lọc
+              </button>
+            )}
+            <button className="adm-btn" id="inventory-refresh" onClick={reload}>Làm mới</button>
+            <button className="adm-btn" id="inventory-export" disabled={!filteredRows.length} onClick={() => downloadCsv('bao-cao-ton-kho.csv',
+              ['SKU', 'Sản phẩm', 'Danh mục', 'Thương hiệu', 'Tồn thực tế', 'Giữ chỗ', 'Khả dụng', 'Ngưỡng', 'Cập nhật lúc', 'Giá bán', 'Giá trị tồn', 'Mức'],
+              filteredRows.map(r => [r.sku, r.variantName || r.productName, r.category, r.brand, r.onHand, r.reserved, r.available, r.threshold, dateTime(r.lastUpdatedAt), r.unitPrice, r.stockValue, r.level]))}>Tải CSV</button>
+          </div>
+        </div>
+
+        {pageRows.length ? <>
+          <div className="adm-scroll"><table className="adm-table" id="inventory-table"><thead><tr>
+            <th>SKU</th><th>Sản phẩm</th><th>Danh mục / Hãng</th>
+            <th className="num">Tồn</th><th className="num">Giữ chỗ</th><th>Khả dụng / Ngưỡng</th>
+            <th>Cập nhật lúc</th><th className="num">Giá trị tồn</th><th>Trạng thái</th>
+            {(canViewHistory || canAdjust || canAlerts) && <th>Thao tác</th>}
+          </tr></thead>
+            <tbody>{pageRows.map(r => {
+              const target = Math.max(1, r.threshold * 2);
+              const pct = !r.tracked ? 0 : Math.min(100, Math.round((r.available / target) * 100));
+              const healthClass = !r.tracked ? 'inv-health-untracked' : r.level === 'out' ? 'inv-health-out' : r.level === 'low' ? 'inv-health-low' : 'inv-health-ok';
+              return <tr key={r.sku} className={`lv-${r.level}`}>
+                <td><span className="inv-sku-code">{r.sku}</span></td>
+                <td><strong>{r.variantName || r.productName}</strong></td>
+                <td><span>{r.category}</span><br/><small className="adm-muted">{r.brand}</small></td>
+                <td className="num"><b>{number(r.onHand)}</b></td>
+                <td className="num">{number(r.reserved)}</td>
+                <td>
+                  <div className={`inv-health ${healthClass}`}>
+                    <div className="inv-health-top">
+                      <b>{r.tracked ? number(r.available) : '—'}</b>
+                      <small className="adm-muted">ngưỡng {number(r.threshold)}</small>
+                    </div>
+                    <span className="inv-health-bar"><i style={{ width: `${pct}%` }}/></span>
+                  </div>
+                </td>
+                <td>{dateTime(r.lastUpdatedAt)}</td>
+                <td className="num">{money(r.stockValue)}</td>
+                <td>
+                  {!r.tracked
+                    ? <span className="inv-status-pill inv-status-untracked">Chưa khởi tạo</span>
+                    : r.level === 'out'
+                      ? <span className="inv-status-pill inv-status-critical">Hết hàng</span>
+                      : r.level === 'low'
+                        ? <span className="inv-status-pill inv-status-open">Sắp hết</span>
+                        : <span className="inv-status-pill inv-status-ok">Đủ hàng</span>}
+                </td>
+                {(canViewHistory || canAdjust || canAlerts) && <td>
+                  <div className="inv-row-actions">
+                    {canViewHistory && <button type="button" className="inv-link-btn" onClick={() => setHistorySku(r.sku)}>Biến động</button>}
+                    {canAdjust && <a className="inv-link-btn" href={`#/admin/dieu-chinh-ton?sku=${encodeURIComponent(r.sku)}`}>Điều chỉnh</a>}
+                    {canAlerts && <a className="inv-link-btn" href={`#/admin/canh-bao-kho?q=${encodeURIComponent(r.sku)}`}>Ngưỡng</a>}
+                  </div>
+                </td>}
+              </tr>;
+            })}</tbody></table></div>
+
+          <div className="inv-pager">
+            <span>
+              Hiển thị {(safePage - 1) * pageSize + 1}–{Math.min(safePage * pageSize, filteredRows.length)} / {number(filteredRows.length)} SKU
+            </span>
+            <div className="inv-pager-controls">
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                Dòng/trang:
+                <select value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }} style={{ height: 30, borderRadius: 6, border: '1px solid #d5e0f0', padding: '0 6px' }}>
+                  <option value={25}>25</option><option value={50}>50</option><option value={100}>100</option>
+                </select>
+              </label>
+              <button type="button" className="inv-page-btn" disabled={safePage <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>Trước</button>
+              <span>Trang <b>{safePage}</b>/{totalPages}</span>
+              <button type="button" className="inv-page-btn" disabled={safePage >= totalPages} onClick={() => setPage(p => Math.min(totalPages, p + 1))}>Sau</button>
+            </div>
+          </div>
+        </> : <Empty>Không có SKU phù hợp bộ lọc.</Empty>}
       </section>
       <p className="adm-note">{data.note} Thời điểm chụp dữ liệu: {dateTime(data.snapshotAt)}.</p>
       {historySku && <InventoryMovementDialog sku={historySku} onClose={() => setHistorySku('')}/>}
@@ -124,23 +298,49 @@ export function InventoryReportSection() {
 
 function InventoryMovementDialog({ sku, onClose }: { sku: string; onClose: () => void }) {
   const [page, setPage] = useState(1);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const { data, error, loading, reload } = useLoad(() => getInventoryMovementHistory(sku, page), [sku, page]);
-  return <section className="adm-panel" role="region" aria-labelledby="inventory-history-title">
-    <div className="adm-panel-head"><h2 id="inventory-history-title">Biến động tồn kho — {sku}</h2>
-      <button className="adm-btn" onClick={onClose}>Đóng</button></div>
-    <LoadState loading={loading} error={error} reload={reload}/>
-    {data && !loading && <>
-      <p className="adm-note">{data.productName}: tồn {data.onHand}, giữ chỗ {data.reserved}, khả dụng {data.available}. Cập nhật lúc {dateTime(data.lastUpdatedAt)}.</p>
-      {data.movements.length ? <div className="adm-scroll"><table className="adm-table"><thead><tr><th>Thời gian</th><th>Loại</th><th className="num">Thay đổi tồn</th><th className="num">Thay đổi giữ chỗ</th><th>Lý do</th><th>Mã tham chiếu</th><th>Người thực hiện</th></tr></thead>
-        <tbody>{data.movements.map((movement, index) => <tr key={`${movement.createdAt}-${index}`}><td>{dateTime(movement.createdAt)}</td><td>{movementTypeLabel(movement.type)}</td><td className="num">{movement.onHandDelta > 0 ? '+' : ''}{movement.onHandDelta}</td><td className="num">{movement.reservedDelta > 0 ? '+' : ''}{movement.reservedDelta}</td><td>{movement.reason}</td><td>{movement.referenceCode ?? '—'}</td><td>{movement.changedBy ?? '—'}</td></tr>)}</tbody></table></div>
-        : <Empty>Chưa có lịch sử biến động cho SKU này.</Empty>}
-      {data.pagination.totalPages > 1 && <div className="adm-panel-head">
-        <button className="adm-btn" disabled={page <= 1 || loading} onClick={() => setPage(current => current - 1)}>Trang trước</button>
-        <span>Trang {data.pagination.page}/{data.pagination.totalPages} · {data.pagination.total} biến động</span>
-        <button className="adm-btn" disabled={page >= data.pagination.totalPages || loading} onClick={() => setPage(current => current + 1)}>Trang sau</button>
-      </div>}
-    </>}
-  </section>;
+  useEffect(() => {
+    const el = dialogRef.current;
+    if (el && !el.open) el.showModal();
+  }, []);
+  return <dialog ref={dialogRef} className="inv-dialog" aria-labelledby="inventory-history-title" onCancel={e => { e.preventDefault(); onClose(); }}>
+    <div className="inv-dialog-head">
+      <h2 id="inventory-history-title">Biến động tồn kho — <span className="inv-sku-code">{sku}</span></h2>
+      <button type="button" className="inv-link-btn" onClick={onClose}>Đóng</button>
+    </div>
+    <div className="inv-dialog-body">
+      <LoadState loading={loading} error={error} reload={reload}/>
+      {data && !loading && <>
+        <div className="inv-detail-cards">
+          <div className="inv-detail-card"><span>Sản phẩm</span><strong>{data.productName}</strong></div>
+          <div className="inv-detail-card"><span>Tồn thực tế</span><strong>{number(data.onHand)}</strong></div>
+          <div className="inv-detail-card"><span>Đang giữ chỗ</span><strong>{number(data.reserved)}</strong></div>
+          <div className="inv-detail-card"><span>Khả dụng</span><strong>{number(data.available)}</strong></div>
+        </div>
+        {data.movements.length ? <div className="adm-scroll"><table className="adm-table"><thead><tr><th>Thời gian</th><th>Loại</th><th className="num">Thay đổi tồn</th><th className="num">Giữ chỗ</th><th>Lý do</th><th>Tham chiếu</th><th>Người thực hiện</th></tr></thead>
+          <tbody>{data.movements.map((movement, index) => <tr key={`${movement.createdAt}-${index}`}>
+            <td>{dateTime(movement.createdAt)}</td>
+            <td><span className={`inv-type-badge inv-type-${movement.type}`}>{movementTypeLabel(movement.type)}</span></td>
+            <td className="num"><span className={`inv-delta ${movement.onHandDelta > 0 ? 'inv-delta-pos' : movement.onHandDelta < 0 ? 'inv-delta-neg' : 'inv-delta-zero'}`}>{movement.onHandDelta > 0 ? '+' : ''}{movement.onHandDelta}</span></td>
+            <td className="num">{movement.reservedDelta > 0 ? '+' : ''}{movement.reservedDelta}</td>
+            <td>{movement.reason}</td><td>{movement.referenceCode ?? '—'}</td><td>{movement.changedBy ?? '—'}</td>
+          </tr>)}</tbody></table></div>
+          : <Empty>Chưa có lịch sử biến động cho SKU này.</Empty>}
+        {data.pagination.totalPages > 1 && <div className="inv-pager">
+          <span>Trang {data.pagination.page}/{data.pagination.totalPages} · {data.pagination.total} biến động</span>
+          <div className="inv-pager-controls">
+            <button type="button" className="inv-page-btn" disabled={page <= 1 || loading} onClick={() => setPage(current => current - 1)}>Trang trước</button>
+            <button type="button" className="inv-page-btn" disabled={page >= data.pagination.totalPages || loading} onClick={() => setPage(current => current + 1)}>Trang sau</button>
+          </div>
+        </div>}
+      </>}
+    </div>
+    <div className="inv-dialog-foot">
+      <a className="inv-link-btn" href={`#/admin/lich-su-kho?q=${encodeURIComponent(sku)}`} onClick={onClose}>Mở trang Lịch sử kho</a>
+      <button type="button" className="inv-link-btn inv-link-btn-primary" onClick={onClose}>Đóng</button>
+    </div>
+  </dialog>;
 }
 
 function movementTypeLabel(type: string): string {
