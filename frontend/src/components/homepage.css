@@ -148,6 +148,66 @@
 .home-section-heading h2 { margin: 0; color: var(--home-ink); font-size: clamp(17px, 2vw, 21px); font-weight: 790; line-height: 1.3; overflow-wrap: anywhere; }
 .home-page .home-link { display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex-shrink: 0; border: 1px solid #d8e5fb; border-radius: 7px; background: #f1f5ff; color: var(--home-blue); padding: 7px 9px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .home-page .home-link:hover { background: #e3edff; }
+.home-shelf-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 15px 11px;
+  flex-wrap: wrap;
+}
+.home-filter-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: #f1f5fc;
+  border: 1px solid #e1e9f6;
+  flex-shrink: 0;
+}
+.home-filter-tabs button {
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 10px;
+  background: transparent;
+  color: var(--home-muted);
+  font-size: 11.5px;
+  font-weight: 680;
+  white-space: nowrap;
+}
+.home-filter-tabs button.is-active {
+  background: #fff;
+  color: var(--home-blue);
+  box-shadow: 0 1px 4px #11244014;
+}
+.home-filter-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-block: 1px;
+}
+.home-filter-chips::-webkit-scrollbar { display: none; }
+.home-filter-chips button {
+  flex: 0 0 auto;
+  border: 1px solid #dce6f5;
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: #f8faff;
+  color: #364d6e;
+  font-size: 11.5px;
+  font-weight: 620;
+  white-space: nowrap;
+}
+.home-filter-chips button:hover { border-color: #9fbef5; color: var(--home-blue); background: #eef4ff; }
+.home-filter-chips button.is-selected {
+  border-color: var(--home-blue);
+  background: var(--home-blue);
+  color: #fff;
+}
 .home-featured-shelf { border-color: #1b55cc; background: linear-gradient(150deg,#1c52cc,#1f63d9 46%,#e5efff 100%); }
 .home-featured-shelf .home-section-heading h2 { color: #fff; }
 .home-featured-shelf .home-section-icon { color: #ffe27a; background: #ffffff1f; }
@@ -298,6 +358,8 @@
   .home-offer { min-height: 66px; padding: 8px; }
   .home-shortcut { padding-inline: 3px; }
   .home-section-heading { padding: 10px 9px; gap: 6px; }
+  .home-shelf-filters { padding: 0 9px 9px; gap: 7px; }
+  .home-filter-tabs button, .home-filter-chips button { font-size: 11px; padding: 4px 9px; }
   .home-section-heading h2 { font-size: 16px; }
   .home-section-icon { width: 28px; height: 28px; flex-basis: 28px; }
   .home-page .home-link { padding: 6px; font-size: 11px; }

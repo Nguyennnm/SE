@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-import { searchProducts, type Category, type Product } from '../services/productApi';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { searchProducts, type Category, type Product, type SearchParams } from '../services/productApi';
 import { getActivePromotions, type Promotion } from '../services/promotionApi';
+import { categoryIcons, fetchCategoryFilters, priceBands, type CategoryFilterData } from '../utils/categoryFilters';
 import { Icon } from './Icon';
 import { HomeCategorySidebar } from './HomeCategorySidebar';
 import type { CategoryShortcut } from './CategoryMegaMenu';
@@ -22,7 +23,6 @@ interface Props {
   onRetryCategories: () => void;
 }
 
-const categoryIcons: Record<string, string> = { laptop: 'laptop', phone: 'phone', tablet: 'phone', pc: 'box', audio: 'headphones' };
 const money = (amount: number) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
 const promotionLabel = (promotion: Promotion) => promotion.discountType === 'percent'
   ? `Giảm ${promotion.discountValue}%` : `Giảm ${money(promotion.discountValue)}`;
@@ -65,8 +65,14 @@ function HomeCampaign({ categories, promotion, onBrowse }: { categories: Categor
   </section>;
 }
 
-function HomeShelf({ category, saved, onBrowse, onOpenProduct, onToggleSaved, onAddToCart, onLoaded, featuredAlternatives }: Pick<Props,
-  'saved' | 'onBrowse' | 'onOpenProduct' | 'onToggleSaved' | 'onAddToCart'> & {
+type QuickFilterTab = 'brand' | 'usage' | 'price';
+type ActiveQuickFilter =
+  | { kind: 'brand'; value: string; label: string }
+  | { kind: 'usage'; value: string; label: string }
+  | { kind: 'price'; minimum: number; maximum: number | null; label: string };
+
+function HomeShelf({ category, priceCeiling, saved, onBrowse, onSelectShortcut, onOpenProduct, onToggleSaved, onAddToCart, onLoaded, featuredAlternatives }: Pick<Props,
+  'saved' | 'priceCeiling' | 'onBrowse' | 'onSelectShortcut' | 'onOpenProduct' | 'onToggleSaved' | 'onAddToCart'> & {
   category?: Category;
   onLoaded?: (categoryCode: string, products: Product[]) => void;
   featuredAlternatives?: Product[];
@@ -75,35 +81,132 @@ function HomeShelf({ category, saved, onBrowse, onOpenProduct, onToggleSaved, on
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [filterMeta, setFilterMeta] = useState<CategoryFilterData | null>(null);
+  const [filterTab, setFilterTab] = useState<QuickFilterTab>('brand');
+  const [activeFilter, setActiveFilter] = useState<ActiveQuickFilter | null>(null);
   const categoryCode = category?.code ?? 'Tất cả';
   const inStock = !category;
+
+  useEffect(() => {
+    if (!category) return;
+    const controller = new AbortController();
+    fetchCategoryFilters(category.code, controller.signal)
+      .then(data => { if (!controller.signal.aborted) setFilterMeta(data); })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [category]);
+
+  const usageOptions = useMemo(
+    () => filterMeta?.facets.find(group => group.key === 'usage')?.options ?? [],
+    [filterMeta],
+  );
+  const brandChips = useMemo(() => (filterMeta?.brands ?? []).slice(0, 8), [filterMeta]);
+  const priceChips = useMemo(
+    () => (priceCeiling !== null && priceCeiling > 0 ? priceBands.filter(b => b.minimum < priceCeiling) : priceBands),
+    [priceCeiling],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError(false);
-    searchProducts({ q: '', category: categoryCode, brands: [], sort: 'best_selling', inStock, page: 1, limit: 12 }, controller.signal)
+    const params: SearchParams = {
+      q: '',
+      category: categoryCode,
+      brands: activeFilter?.kind === 'brand' ? [activeFilter.value] : [],
+      usage: activeFilter?.kind === 'usage' ? [activeFilter.value] : undefined,
+      minPrice: activeFilter?.kind === 'price' && activeFilter.minimum > 0 ? activeFilter.minimum : undefined,
+      maxPrice: activeFilter?.kind === 'price' && activeFilter.maximum !== null ? activeFilter.maximum : undefined,
+      sort: 'best_selling',
+      inStock,
+      page: 1,
+      limit: 12,
+    };
+    searchProducts(params, controller.signal)
       .then(result => {
         if (controller.signal.aborted) return;
         setProducts(result.items);
-        onLoaded?.(categoryCode, result.items);
+        if (!activeFilter) onLoaded?.(categoryCode, result.items);
       })
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [categoryCode, retry, onLoaded, inStock]);
+  }, [categoryCode, retry, onLoaded, inStock, activeFilter]);
 
-  if (category && !loading && !error && !products.length) return null;
+  if (category && !activeFilter && !loading && !error && !products.length) return null;
   const availableProducts = category ? products : products.filter(product => product.stock > 0 && product.price != null);
   const hasSales = availableProducts.some(product => (product.sold30d ?? 0) > 0);
   const title = category?.name ?? (hasSales ? 'Bán chạy trong 30 ngày' : 'Sản phẩm nổi bật');
   const displayProducts = !category && !hasSales && featuredAlternatives?.length
     ? [...featuredAlternatives, ...availableProducts.filter(product => !featuredAlternatives.some(candidate => candidate.id === product.id))].slice(0, 12)
     : availableProducts;
+
+  const handleViewAll = () => {
+    if (!category || !activeFilter) {
+      onBrowse(category);
+      return;
+    }
+    if (activeFilter.kind === 'brand') {
+      onSelectShortcut(category, { kind: 'brand', value: activeFilter.value });
+    } else if (activeFilter.kind === 'usage') {
+      onSelectShortcut(category, { kind: 'spec', key: 'usage', value: activeFilter.value });
+    } else {
+      onSelectShortcut(category, {
+        kind: 'price',
+        minimum: activeFilter.minimum,
+        maximum: activeFilter.maximum !== null && priceCeiling !== null && activeFilter.maximum < priceCeiling ? activeFilter.maximum : null,
+      });
+    }
+  };
+
+  const hasQuickFilters = Boolean(category && (brandChips.length > 0 || usageOptions.length > 0 || priceChips.length > 0));
+
   return <section className={`home-shelf${category ? '' : ' home-featured-shelf'}`} aria-label={title}>
     <div className="home-section-heading">
-      <div className="home-shelf-title"><span className="home-section-icon"><Icon name={category ? categoryIcons[category.code] ?? 'box' : 'spark'} size={20} /></span><h2>{title}</h2></div>
-      <button type="button" className="home-link" onClick={() => onBrowse(category)}>Xem tất cả <Icon name="arrow" size={16} /></button>
+      <div className="home-shelf-title">
+        <span className="home-section-icon"><Icon name={category ? categoryIcons[category.code] ?? 'box' : 'spark'} size={20} /></span>
+        <h2>{title}</h2>
+      </div>
+      <button type="button" className="home-link" onClick={handleViewAll}>
+        {activeFilter ? `Xem tất cả (${activeFilter.label})` : 'Xem tất cả'} <Icon name="arrow" size={16} />
+      </button>
     </div>
+
+    {hasQuickFilters && (
+      <div className="home-shelf-filters" aria-label={`Bộ lọc nhanh ${title}`}>
+        <div className="home-filter-tabs" role="tablist" aria-label="Nhóm lọc nhanh">
+          {brandChips.length > 0 && (
+            <button type="button" role="tab" aria-selected={filterTab === 'brand'} className={filterTab === 'brand' ? 'is-active' : undefined}
+              onClick={() => setFilterTab('brand')}>Thương hiệu</button>
+          )}
+          {usageOptions.length > 0 && (
+            <button type="button" role="tab" aria-selected={filterTab === 'usage'} className={filterTab === 'usage' ? 'is-active' : undefined}
+              onClick={() => setFilterTab('usage')}>Nhu cầu</button>
+          )}
+          <button type="button" role="tab" aria-selected={filterTab === 'price'} className={filterTab === 'price' ? 'is-active' : undefined}
+            onClick={() => setFilterTab('price')}>Khoảng giá</button>
+        </div>
+        <div className="home-filter-chips">
+          <button type="button" className={!activeFilter ? 'is-selected' : undefined} onClick={() => setActiveFilter(null)}>Tất cả</button>
+          {filterTab === 'brand' && brandChips.map(brand => {
+            const selected = activeFilter?.kind === 'brand' && activeFilter.value === brand;
+            return <button type="button" key={brand} className={selected ? 'is-selected' : undefined}
+              onClick={() => setActiveFilter(selected ? null : { kind: 'brand', value: brand, label: brand })}>{brand}</button>;
+          })}
+          {filterTab === 'usage' && usageOptions.map(option => {
+            const selected = activeFilter?.kind === 'usage' && activeFilter.value === option.value;
+            return <button type="button" key={option.value} className={selected ? 'is-selected' : undefined}
+              onClick={() => setActiveFilter(selected ? null : { kind: 'usage', value: option.value, label: option.label })}>{option.label}</button>;
+          })}
+          {filterTab === 'price' && priceChips.map(band => {
+            const selected = activeFilter?.kind === 'price' && activeFilter.minimum === band.minimum && activeFilter.maximum === band.maximum;
+            return <button type="button" key={band.label} className={selected ? 'is-selected' : undefined}
+              onClick={() => setActiveFilter(selected ? null : { kind: 'price', minimum: band.minimum, maximum: band.maximum, label: band.label })}>{band.label}</button>;
+          })}
+        </div>
+      </div>
+    )}
+
     {loading ? <div className="home-load" role="status"><span className="loading-spinner" />Đang tải sản phẩm…</div>
       : error ? <div className="home-load" role="alert"><p>Không tải được sản phẩm.</p><button type="button" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>
       : displayProducts.length ? <ProductCarousel label={title} itemCount={displayProducts.length}>
@@ -111,7 +214,7 @@ function HomeShelf({ category, saved, onBrowse, onOpenProduct, onToggleSaved, on
           product={product} saved={saved.includes(product.id)} onSave={() => onToggleSaved(product.id)}
           onDetail={() => onOpenProduct(product)} onAddToCart={() => onAddToCart(product)} />)}
       </ProductCarousel>
-      : <p className="home-load">Chưa có sản phẩm để hiển thị.</p>}
+      : <div className="home-load"><p>Chưa có sản phẩm phù hợp với bộ lọc này.</p>{activeFilter && <button type="button" onClick={() => setActiveFilter(null)}>Xem tất cả {title}</button>}</div>}
   </section>;
 }
 
@@ -190,7 +293,7 @@ export function HomePage({ categories, categorySource, priceCeiling, onSelectSho
       {!categories.length && categorySource === 'unavailable' && <p className="home-category-state">Không tải được danh mục. <button type="button" onClick={onRetryCategories}>Thử lại</button></p>}
     </section>
 
-    <HomeShelf {...actions} featuredAlternatives={featuredAlternatives} />
-    {shelfCategories.map(category => <HomeShelf key={category.code} category={category} {...actions} onLoaded={rememberShelf} />)}
+    <HomeShelf {...actions} priceCeiling={priceCeiling} onSelectShortcut={onSelectShortcut} featuredAlternatives={featuredAlternatives} />
+    {shelfCategories.map(category => <HomeShelf key={category.code} category={category} priceCeiling={priceCeiling} onSelectShortcut={onSelectShortcut} {...actions} onLoaded={rememberShelf} />)}
   </div>;
 }
