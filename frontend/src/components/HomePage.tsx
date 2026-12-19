@@ -4,6 +4,7 @@ import { getActivePromotions, type Promotion } from '../services/promotionApi';
 import { categoryIcons, fetchCategoryFilters, priceBands, type CategoryFilterData } from '../utils/categoryFilters';
 import { Icon } from './Icon';
 import { HomeCategorySidebar } from './HomeCategorySidebar';
+import { HomeBrandShowcase } from './HomeBrandShowcase';
 import { HomeVoucherCard } from './HomeVoucherCard';
 import type { CategoryShortcut } from './CategoryMegaMenu';
 import { ProductCard } from './ProductCard';
@@ -297,6 +298,7 @@ export function HomePage({ categories, categorySource, priceCeiling, onSelectSho
     </section>
 
     <HomeShelf {...actions} priceCeiling={priceCeiling} onSelectShortcut={onSelectShortcut} featuredAlternatives={featuredAlternatives} />
+    <HomeBrandShowcase onSelectBrand={brand => onSelectShortcut(null, { kind: 'brand', value: brand })} />
     {shelfCategories.map(category => <HomeShelf key={category.code} category={category} priceCeiling={priceCeiling} onSelectShortcut={onSelectShortcut} {...actions} onLoaded={rememberShelf} />)}
   </div>;
 }
