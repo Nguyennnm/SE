@@ -83,86 +83,91 @@ export function InventoryMovementSection() {
   return <>
     {applied.q && (
       <div className="inv-filter-banner">
-        <span>Đang lọc lịch sử kho theo từ khóa / SKU: <strong>{applied.q}</strong></span>
-        <button type="button" className="inv-link-btn" onClick={resetFilters}>Bỏ lọc — xem tất cả SKU</button>
+        <span>Đang lọc lịch sử kho theo SKU / từ khóa: <strong>{applied.q}</strong></span>
+        <button type="button" className="inv-link-btn" onClick={resetFilters}>Xem tất cả SKU</button>
       </div>
     )}
 
-    <div className="inv-pill-bar" role="group" aria-label="Chọn nhanh khoảng thời gian">
-      {([
-        ['1', 'Hôm nay'],
-        ['7', '7 ngày'],
-        ['30', '30 ngày'],
-        ['90', '90 ngày'],
-        ['all', 'Toàn bộ lịch sử'],
-      ] as const).map(([key, label]) => (
-        <button key={key} type="button" className={`inv-pill${preset === key ? ' is-active' : ''}`}
-          onClick={() => applyDatePreset(key)}>{label}</button>
-      ))}
-      {(applied.q || applied.type || preset !== '30') && (
-        <button type="button" className="inv-link-btn" onClick={resetFilters}>Đặt lại mặc định</button>
-      )}
-    </div>
-
-    <form className="adm-filters" noValidate onSubmit={event => {
-      event.preventDefault();
-      setPreset('custom');
-      setApplied(current => ({ ...current, from, to, q: q.trim(), type, page: 1 }));
-    }}>
-      <label>Từ ngày<input id="inventory-history-from" type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)}/></label>
-      <label>Đến ngày<input id="inventory-history-to" type="date" value={to} min={from || undefined} onChange={event => setTo(event.target.value)}/></label>
-      <label className="adm-grow">SKU / sản phẩm<input id="inventory-history-query" value={q} maxLength={180} onChange={event => setQ(event.target.value)} placeholder="Nhập SKU hoặc tên sản phẩm"/></label>
-      <label>Loại biến động<select id="inventory-history-type" value={type} onChange={event => setType(event.target.value)}>
-        <option value="">Tất cả loại</option>
-        <option value="opening">Tồn đầu kỳ</option>
-        <option value="receipt">Nhập kho</option>
-        <option value="sale">Xuất bán</option>
-        <option value="reservation">Giữ chỗ</option>
-        <option value="release">Giải phóng giữ chỗ</option>
-        <option value="adjustment">Điều chỉnh</option>
-        <option value="count">Kiểm kê</option>
-      </select></label>
-      <button className="adm-btn adm-btn-primary" id="inventory-history-search">Tra cứu</button>
-    </form>
-
-    <LoadState loading={loading} error={error} reload={reload}/>
-    {data && !loading && <>
-      <div className="inv-kpi-grid">
-        <div className="inv-kpi">
-          <span>Tổng số giao dịch</span>
+    {data && !loading && (
+      <div className="adm-metric-strip">
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label"><i className="adm-metric-dot" />Tổng số giao dịch</span>
           <b>{number(data.pagination.total)}</b>
           <small>Trong phạm vi lọc hiện tại</small>
         </div>
-        <div className="inv-kpi inv-kpi-green">
-          <span>Tổng lượng nhập / tăng</span>
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label"><i className="adm-metric-dot dot-green" />Tổng lượng nhập / tăng</span>
           <b>+{number(summary?.totalIn ?? 0)}</b>
           <small>Tổng biến động dương tồn kho</small>
         </div>
-        <div className="inv-kpi inv-kpi-red">
-          <span>Tổng lượng xuất / giảm</span>
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label"><i className="adm-metric-dot dot-red" />Tổng lượng xuất / giảm</span>
           <b>-{number(summary?.totalOut ?? 0)}</b>
           <small>Tổng biến động âm tồn kho</small>
         </div>
-        <div className="inv-kpi inv-kpi-purple">
-          <span>Số SKU phát sinh</span>
+        <div className="adm-metric-cell">
+          <span className="adm-metric-label"><i className="adm-metric-dot dot-purple" />Số SKU phát sinh</span>
           <b>{number(summary?.uniqueSkus ?? 0)}</b>
           <small>SKU có giao dịch trong kỳ</small>
         </div>
       </div>
+    )}
 
-      <section className="adm-panel">
-        <div className="adm-panel-head">
-          <h2>Lịch sử giao dịch kho <small>({number(data.pagination.total)} giao dịch)</small></h2>
-          <div className="inv-panel-actions">
-            <button className="adm-btn" id="inventory-history-refresh" onClick={reload}>Làm mới</button>
-            <button className="adm-btn" disabled={!data.movements.length} onClick={() => downloadCsv(
-              `lich-su-bien-dong-kho_trang-${data.pagination.page}.csv`,
-              ['Mã GD', 'Thời điểm', 'SKU', 'Sản phẩm', 'Loại', 'Tồn trước', 'Tồn sau', 'Thay đổi tồn', 'Giữ chỗ trước', 'Giữ chỗ sau', 'Người thực hiện', 'Lý do', 'Mã tham chiếu'],
-              data.movements.map(m => [m.id, dateTime(m.createdAt), m.sku, m.productName, movementLabels[m.type] ?? m.type, m.onHandBefore, m.onHandAfter, m.onHandDelta, m.reservedBefore, m.reservedAfter, m.changedBy ?? '', m.reason, m.referenceCode ?? ''])
-            )}>Tải CSV</button>
-          </div>
+    <section className="adm-panel">
+      <div className="adm-index-tabs">
+        <div className="adm-tab-list" role="tablist" aria-label="Chọn nhanh khoảng thời gian">
+          {([
+            ['1', 'Hôm nay'],
+            ['7', '7 ngày'],
+            ['30', '30 ngày'],
+            ['90', '90 ngày'],
+            ['all', 'Toàn bộ lịch sử'],
+          ] as const).map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={preset === key}
+              className={`adm-tab${preset === key ? ' is-active' : ''}`}
+              onClick={() => applyDatePreset(key)}>{label}</button>
+          ))}
         </div>
-        {data.movements.length ? <>
+        <div className="adm-tab-actions">
+          <button type="button" className="adm-btn" id="inventory-history-refresh" onClick={reload}>Làm mới</button>
+          <button type="button" className="adm-btn" disabled={!data?.movements.length} onClick={() => data && downloadCsv(
+            `lich-su-bien-dong-kho_trang-${data.pagination.page}.csv`,
+            ['Mã GD', 'Thời điểm', 'SKU', 'Sản phẩm', 'Loại', 'Tồn trước', 'Tồn sau', 'Thay đổi tồn', 'Giữ chỗ trước', 'Giữ chỗ sau', 'Người thực hiện', 'Lý do', 'Mã tham chiếu'],
+            data.movements.map(m => [m.id, dateTime(m.createdAt), m.sku, m.productName, movementLabels[m.type] ?? m.type, m.onHandBefore, m.onHandAfter, m.onHandDelta, m.reservedBefore, m.reservedAfter, m.changedBy ?? '', m.reason, m.referenceCode ?? ''])
+          )}>Xuất CSV</button>
+        </div>
+      </div>
+
+      <form className="inv-subbar inv-inline-form" noValidate onSubmit={event => {
+        event.preventDefault();
+        setPreset('custom');
+        setApplied(current => ({ ...current, from, to, q: q.trim(), type, page: 1 }));
+      }}>
+        <label className="inv-grow">SKU / sản phẩm
+          <input id="inventory-history-query" type="search" value={q} maxLength={180}
+            onChange={event => setQ(event.target.value)} placeholder="Nhập SKU hoặc tên sản phẩm…"/>
+        </label>
+        <label>Từ ngày<input id="inventory-history-from" type="date" value={from} max={to || undefined} onChange={event => setFrom(event.target.value)}/></label>
+        <label>Đến ngày<input id="inventory-history-to" type="date" value={to} min={from || undefined} onChange={event => setTo(event.target.value)}/></label>
+        <label>Loại biến động<select id="inventory-history-type" value={type} onChange={event => setType(event.target.value)}>
+          <option value="">Tất cả loại</option>
+          <option value="opening">Tồn đầu kỳ</option>
+          <option value="receipt">Nhập kho</option>
+          <option value="sale">Xuất bán</option>
+          <option value="reservation">Giữ chỗ</option>
+          <option value="release">Giải phóng giữ chỗ</option>
+          <option value="adjustment">Điều chỉnh</option>
+          <option value="count">Kiểm kê</option>
+        </select></label>
+        <button className="adm-btn adm-btn-primary" id="inventory-history-search">Tra cứu</button>
+        {(applied.q || applied.type || preset !== '30') && (
+          <button type="button" className="adm-btn" onClick={resetFilters}>Đặt lại</button>
+        )}
+      </form>
+
+      <LoadState loading={loading} error={error} reload={reload}/>
+      {data && !loading && (
+        data.movements.length ? <>
           <div className="adm-scroll"><table className="adm-table" id="inventory-history-table"><thead><tr>
             <th>Thời điểm</th><th>SKU</th><th>Sản phẩm</th><th>Loại</th>
             <th className="num">Thay đổi</th><th>Tồn trước → sau</th><th>Giữ chỗ trước → sau</th>
@@ -180,10 +185,10 @@ export function InventoryMovementSection() {
             <td>{quantityRange(movement.onHandBefore, movement.onHandAfter)}</td>
             <td>{quantityRange(movement.reservedBefore, movement.reservedAfter)}</td>
             <td>{movement.changedBy ?? 'Hệ thống'}</td>
-            <td><button type="button" className="inv-link-btn" onClick={() => setSelectedId(movement.id)}>Xem</button></td>
+            <td><button type="button" className="inv-link-btn" onClick={() => setSelectedId(movement.id)}>Chi tiết</button></td>
           </tr>)}</tbody></table></div>
           {data.pagination.totalPages > 1 && <div className="inv-pager">
-            <span>Hiển thị trang <b>{data.pagination.page}</b>/{data.pagination.totalPages} · {number(data.pagination.total)} giao dịch</span>
+            <span>Trang <b>{data.pagination.page}</b>/{data.pagination.totalPages} · {number(data.pagination.total)} giao dịch</span>
             <div className="inv-pager-controls">
               <button type="button" className="inv-page-btn" disabled={applied.page <= 1 || loading}
                 onClick={() => setApplied(current => ({ ...current, page: current.page - 1 }))}>Trang trước</button>
@@ -191,9 +196,9 @@ export function InventoryMovementSection() {
                 onClick={() => setApplied(current => ({ ...current, page: current.page + 1 }))}>Trang sau</button>
             </div>
           </div>}
-        </> : <Empty>Không tìm thấy giao dịch kho phù hợp bộ lọc.</Empty>}
-      </section>
-    </>}
+        </> : <Empty>Không tìm thấy giao dịch kho phù hợp bộ lọc.</Empty>
+      )}
+    </section>
     {selectedId && <InventoryMovementDetail id={selectedId} onClose={() => setSelectedId('')}/>}
   </>;
 }
