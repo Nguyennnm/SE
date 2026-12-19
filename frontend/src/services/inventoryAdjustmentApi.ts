@@ -29,6 +29,7 @@ export interface InventoryAdjustmentRequest {
 
 interface InventoryAdjustmentResponse {
   requests: InventoryAdjustmentRequest[];
+  summary?: { pendingCount: number; approvedCount: number; appliedCount: number };
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
 }
 

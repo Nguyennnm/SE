@@ -36,8 +36,8 @@ const sections: AdminFeature[] = [
 
 const navigation = [
   { label: 'Sản phẩm', paths: catalogFeatures.map(section => section.path) },
-  { label: 'Kho hàng', paths: inventoryFeatures.map(section => section.path) },
-  { label: 'Báo cáo', paths: ['tong-quan', 'doanh-thu', 'san-pham', 'ton-kho', 'trang-thai-don'] },
+  { label: 'Kho hàng', paths: ['ton-kho', 'lich-su-kho', 'canh-bao-kho', 'dieu-chinh-ton', ...inventoryFeatures.map(section => section.path)] },
+  { label: 'Báo cáo', paths: ['tong-quan', 'doanh-thu', 'san-pham', 'trang-thai-don'] },
   { label: 'Tài khoản', paths: ['khach-hang', 'tai-khoan', 'vai-tro'] },
 ];
 
@@ -45,12 +45,16 @@ const pageDisplay: Record<string, { icon: string; description?: string }> = {
   'catalog/categories': { icon: 'grid', description: 'Sắp xếp sản phẩm theo danh mục và cập nhật trạng thái sử dụng.' },
   'catalog/brands': { icon: 'tag', description: 'Quản lý thương hiệu dùng để phân loại sản phẩm trong cửa hàng.' },
   'catalog/products': { icon: 'box', description: 'Cập nhật thông tin, thông số kỹ thuật và trạng thái kinh doanh của sản phẩm.' },
+  'ton-kho': { icon: 'box', description: 'Theo dõi tồn thực tế, số lượng giữ chỗ, tồn khả dụng và giá trị tồn kho theo từng SKU.' },
+  'lich-su-kho': { icon: 'history', description: 'Tra cứu đầy đủ lịch sử nhập, xuất, giữ chỗ, kiểm kê và điều chỉnh tồn kho.' },
+  'canh-bao-kho': { icon: 'bell', description: 'Phát hiện SKU sắp hết hàng, xử lý cảnh báo và cấu hình ngưỡng tồn tối thiểu theo SKU.' },
+  'dieu-chinh-ton': { icon: 'filter', description: 'Tạo yêu cầu, phê duyệt 2 bước (4-eyes) và áp dụng điều chỉnh số lượng tồn kho theo phân quyền.' },
   'inventory/stock': { icon: 'box', description: 'Theo dõi tồn thực tế, số lượng giữ chỗ và tồn khả dụng theo SKU.' },
   'inventory/history': { icon: 'history', description: 'Tra cứu các giao dịch nhập, xuất và điều chỉnh tồn kho.' },
   'inventory/alerts': { icon: 'bell', description: 'Phát hiện SKU sắp hết hàng và đặt ngưỡng tồn tối thiểu.' },
   'inventory/adjustments': { icon: 'filter', description: 'Tạo yêu cầu, phê duyệt và áp dụng điều chỉnh tồn kho.' },
   'tong-quan': { icon: 'grid' }, 'doanh-thu': { icon: 'activity' }, 'san-pham': { icon: 'box' },
-  'ton-kho': { icon: 'list' }, 'trang-thai-don': { icon: 'cart' },
+  'trang-thai-don': { icon: 'cart' },
   'khach-hang': { icon: 'users' }, 'tai-khoan': { icon: 'users' }, 'vai-tro': { icon: 'shield' },
 };
 
