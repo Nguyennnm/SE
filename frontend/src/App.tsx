@@ -194,10 +194,7 @@ export default function App() {
     }
   };
   const reset = () => { setSpecs({}); setCategory('Tất cả'); setBrands([]); setMaxPrice(null); setInStock(false); setSavedOnly(false); setPage(1); };
-  const changeCategory = (value: string) => {
-    setCategory(value); setBrands([]); setSpecs({}); setPage(1);
-    if (value !== category) { setBrandOptions([]); setFacetGroups([]); }
-  };
+  const changeCategory = (value: string) => { setCategory(value); setBrands([]); setSpecs({}); setBrandOptions([]); setFacetGroups([]); setPage(1); };
   const toggleSpec = (key: SpecKey, value: string) => { setSpecs(old => ({ ...old, [key]: old[key]?.includes(value) ? old[key]!.filter(v => v !== value) : [...(old[key] ?? []), value] })); setPage(1); };
   const search = (value: string) => {
     if (!catalogOpen || route || cartOpen) exitToList();
