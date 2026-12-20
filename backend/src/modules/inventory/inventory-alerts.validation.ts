@@ -4,6 +4,7 @@ export interface InventoryAlertFilters {
   q: string;
   page: number;
   pageSize: number;
+  status?: 'open' | 'processed';
 }
 
 function queryString(value: unknown): string {
@@ -23,7 +24,14 @@ export function validateInventoryAlertFilters(query: Record<string, unknown>): I
     || !Number.isSafeInteger(offset) || offset > 2_147_483_647) {
     throw new AppError('Thông tin phân trang không hợp lệ.', 400, 'INVALID_PAGINATION');
   }
-  return { q, page, pageSize };
+  const result: InventoryAlertFilters = { q, page, pageSize };
+  if (query.status !== undefined && query.status !== '' && query.status !== 'all') {
+    if (query.status !== 'open' && query.status !== 'processed') {
+      throw new AppError('Trạng thái cảnh báo không hợp lệ.', 400, 'INVALID_ALERT_STATUS');
+    }
+    result.status = query.status;
+  }
+  return result;
 }
 
 export function validateMinimumAvailable(value: unknown): number {
