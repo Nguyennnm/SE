@@ -133,28 +133,44 @@ function mapRequest(row: AdjustmentRequestRow) {
 export class InventoryAdjustmentsService {
   async listRequests(filters: InventoryAdjustmentFilters, userId: number, canViewAll: boolean) {
     requireDatabase();
-    const where: string[] = [];
-    const params: unknown[] = [];
+    const baseWhere: string[] = [];
+    const baseParams: unknown[] = [];
+    const bindBase = (value: unknown) => {
+      baseParams.push(value);
+      return `$${baseParams.length}`;
+    };
+    if (filters.q) {
+      const term = bindBase(`%${filters.q.toLowerCase()}%`);
+      baseWhere.push(`(lower(v.sku) LIKE ${term} OR lower(v.variant_name) LIKE ${term}
+        OR lower(p.model_name) LIKE ${term} OR lower(r.reason) LIKE ${term} OR lower(r.evidence_basis) LIKE ${term})`);
+    }
+    if (!canViewAll) baseWhere.push(`r.requester_id = ${bindBase(userId)}`);
+    const baseCondition = baseWhere.length ? `WHERE ${baseWhere.join(' AND ')}` : '';
+    const where = [...baseWhere];
+    const params = [...baseParams];
     const bind = (value: unknown) => {
       params.push(value);
       return `$${params.length}`;
     };
     if (filters.status !== 'all') where.push(`r.status = ${bind(filters.status)}`);
-    if (filters.q) {
-      const term = bind(`%${filters.q.toLowerCase()}%`);
-      where.push(`(lower(v.sku) LIKE ${term} OR lower(v.variant_name) LIKE ${term}
-        OR lower(p.model_name) LIKE ${term} OR lower(r.reason) LIKE ${term} OR lower(r.evidence_basis) LIKE ${term})`);
-    }
-    if (!canViewAll) where.push(`r.requester_id = ${bind(userId)}`);
     const condition = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const joins = `FROM inventory_adjustment_requests r
       JOIN product_variants v ON v.id = r.variant_id
       JOIN products p ON p.id = v.product_id
       JOIN users requester ON requester.id = r.requester_id`;
-    const count = await pool.query<{ total: number }>(
-      `SELECT COUNT(*)::int AS total ${joins} ${condition}`,
-      params
-    );
+    const [count, summaryResult] = await Promise.all([
+      pool.query<{ total: number }>(
+        `SELECT COUNT(*)::int AS total ${joins} ${condition}`,
+        params
+      ),
+      pool.query<{ pending_count: number; approved_count: number; applied_count: number }>(
+        `SELECT COUNT(*) FILTER (WHERE r.status = 'pending')::int AS pending_count,
+                COUNT(*) FILTER (WHERE r.status = 'approved')::int AS approved_count,
+                COUNT(*) FILTER (WHERE r.status = 'applied')::int AS applied_count
+         ${joins} ${baseCondition}`,
+        baseParams
+      ),
+    ]);
     const offset = (filters.page - 1) * filters.pageSize;
     const limit = bind(filters.pageSize);
     const offsetParam = bind(offset);
@@ -177,8 +193,14 @@ export class InventoryAdjustmentsService {
       params
     );
     const total = Number(count.rows[0].total);
+    const stats = summaryResult.rows[0];
     return {
       requests: result.rows.map(mapRequest),
+      summary: {
+        pendingCount: Number(stats?.pending_count ?? 0),
+        approvedCount: Number(stats?.approved_count ?? 0),
+        appliedCount: Number(stats?.applied_count ?? 0),
+      },
       pagination: {
         page: filters.page, pageSize: filters.pageSize, total,
         totalPages: Math.max(1, Math.ceil(total / filters.pageSize)),
