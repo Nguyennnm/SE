@@ -1,6 +1,6 @@
 import { AppError } from '../../middleware/errorHandler.js';
 
-export type PaymentMethod = 'cod' | 'sandbox';
+export type PaymentMethod = 'cod' | 'sandbox' | 'vnpay';
 
 export interface CheckoutInput {
   requestKey: string;
@@ -68,7 +68,7 @@ export function validateCheckoutInput(body: any): CheckoutInput {
   if (!address || address.length > 500) {
     throw new AppError('Vui lòng nhập địa chỉ nhận hàng.', 400, 'CHECKOUT_ADDRESS_REQUIRED');
   }
-  if (body?.paymentMethod !== 'cod' && body?.paymentMethod !== 'sandbox') {
+  if (body?.paymentMethod !== 'cod' && body?.paymentMethod !== 'sandbox' && body?.paymentMethod !== 'vnpay') {
     throw new AppError('Phương thức thanh toán không hợp lệ.', 400, 'INVALID_PAYMENT_METHOD');
   }
   const couponCode = typeof body?.couponCode === 'string' && body.couponCode.trim()
@@ -77,7 +77,7 @@ export function validateCheckoutInput(body: any): CheckoutInput {
   if (!Array.isArray(body?.confirmedItems) || body.confirmedItems.length === 0) {
     throw new AppError('Không có sản phẩm đã xác nhận để đặt hàng.', 400, 'CHECKOUT_ITEMS_REQUIRED');
   }
-  const confirmedItems = body.confirmedItems.map((item: any) => {
+  const confirmedItems: CheckoutInput['confirmedItems'] = body.confirmedItems.map((item: any) => {
     if (typeof item?.sku !== 'string' || !item.sku.trim()
       || !Number.isSafeInteger(item.quantity) || item.quantity < 1
       || !Number.isFinite(item.unitPrice) || item.unitPrice <= 0) {
@@ -85,5 +85,8 @@ export function validateCheckoutInput(body: any): CheckoutInput {
     }
     return { sku: item.sku.trim(), quantity: Number(item.quantity), unitPrice: Number(item.unitPrice) };
   });
+  if (new Set(confirmedItems.map(item => item.sku)).size !== confirmedItems.length) {
+    throw new AppError('Danh sách sản phẩm xác nhận không được có SKU trùng lặp.', 400, 'DUPLICATE_CONFIRMED_ITEM');
+  }
   return { requestKey, fullName, phone, address, paymentMethod: body.paymentMethod, couponCode, confirmedItems };
 }

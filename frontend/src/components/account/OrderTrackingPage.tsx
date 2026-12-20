@@ -97,7 +97,9 @@ export function OrderTrackingPage({ orderCode, historyMode = false }: { orderCod
           <dt>Người nhận</dt><dd>{detail.fullName}</dd>
           <dt>Số điện thoại</dt><dd>{detail.phone}</dd>
           <dt>Địa chỉ giao hàng</dt><dd>{detail.shippingAddress}</dd>
-          <dt>Thanh toán</dt><dd>{detail.paymentMethod === 'cod' ? 'COD' : 'Sandbox'} · {paymentLabel(detail.paymentStatus)}</dd>
+          <dt>Thanh toán</dt><dd>{detail.paymentMethod === 'cod'
+            ? 'COD'
+            : detail.paymentMethod === 'vnpay' ? 'VNPay Sandbox' : 'Sandbox'} · {paymentLabel(detail.paymentStatus)}</dd>
         </dl>
         {cancelNotice && <Notice kind="success">{cancelNotice}</Notice>}
         {cancelError && <Notice kind="error">{cancelError}</Notice>}

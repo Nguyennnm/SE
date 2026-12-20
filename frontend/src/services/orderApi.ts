@@ -4,8 +4,8 @@ export interface CheckoutOrder {
   id: number;
   orderCode: string;
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
-  paymentMethod: 'cod' | 'sandbox';
-  paymentStatus: 'not_required' | 'pending' | 'paid' | 'failed';
+  paymentMethod: 'cod' | 'sandbox' | 'vnpay';
+  paymentStatus: 'not_required' | 'pending' | 'paid' | 'failed' | 'cancelled' | 'unverified';
   subtotal: number;
   discount: number;
   total: number;
@@ -18,6 +18,13 @@ export interface SandboxPaymentStart {
   transactionCode: string;
   amount: number;
   status: 'pending';
+}
+
+export interface VnpayPaymentStart {
+  orderCode: string;
+  transactionCode: string;
+  amount: number;
+  paymentUrl: string;
 }
 
 export type PaymentResult = 'paid' | 'failed' | 'cancelled' | 'unverified';
@@ -43,7 +50,7 @@ export interface CheckoutInput {
   fullName: string;
   phone: string;
   address: string;
-  paymentMethod: 'cod' | 'sandbox';
+  paymentMethod: 'cod' | 'sandbox' | 'vnpay';
   couponCode: string | null;
   confirmedItems: Array<{ sku: string; quantity: number; unitPrice: number }>;
 }
@@ -54,7 +61,7 @@ export interface TrackedOrderSummary {
   id: number;
   orderCode: string;
   status: string;
-  paymentMethod: 'cod' | 'sandbox';
+  paymentMethod: 'cod' | 'sandbox' | 'vnpay';
   paymentStatus: string;
   total: number;
   createdAt: string;
@@ -91,6 +98,14 @@ export async function startSandboxPayment(orderCode: string) {
   const { data } = await apiClient.request<Envelope<SandboxPaymentStart>>(`/orders/${encodeURIComponent(orderCode)}/payment/start`, {
     method: 'POST',
   });
+  return data.data;
+}
+
+export async function startVnpayPayment(orderCode: string) {
+  const { data } = await apiClient.request<Envelope<VnpayPaymentStart>>(
+    `/orders/${encodeURIComponent(orderCode)}/payment/vnpay/start`,
+    { method: 'POST' }
+  );
   return data.data;
 }
 
