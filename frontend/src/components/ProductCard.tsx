@@ -3,7 +3,7 @@ import type { Product } from '../services/productApi';
 import { Icon } from './Icon';
 import { ProductImage } from './ProductImage';
 
-export function ProductCard({ product: p, saved, onSave, onDetail, onAddToCart }: { product: Product; saved: boolean; onSave: () => void; onDetail: () => void; onAddToCart?: () => Promise<void> }) {
+export function ProductCard({ product: p, saved, onSave, onDetail, onAddToCart }: { product: Product; saved: boolean; onSave: () => void; onDetail: () => void; onAddToCart?: (source: HTMLElement) => Promise<void> }) {
   const [adding, setAdding] = useState(false);
   const money = (n: number) => new Intl.NumberFormat('vi-VN').format(n) + '₫';
   const hasDiscount = p.originalPrice != null && p.price != null && p.originalPrice > p.price;
@@ -42,7 +42,7 @@ export function ProductCard({ product: p, saved, onSave, onDetail, onAddToCart }
       <div className="product-bottom"><span>{(p.variantCount ?? p.variants.length) > 1 ? `Xem ${p.variantCount ?? p.variants.length} phiên bản` : 'Xem chi tiết'}</span><button aria-label={`Xem chi tiết ${p.variantName ?? p.name}`} onClick={onDetail}><Icon name="arrow" size={17}/></button></div>
       {onAddToCart && <button type="button" className="home-add-cart" disabled={adding || !p.selectedSku || !p.stock || p.price == null}
         aria-label={`Thêm ${p.variantName ?? p.name} vào giỏ hàng`}
-        onClick={async () => { setAdding(true); try { await onAddToCart(); } finally { setAdding(false); } }}>
+        onClick={async event => { setAdding(true); try { await onAddToCart(event.currentTarget); } finally { setAdding(false); } }}>
         <Icon name="cart" size={17}/>{adding ? 'Đang thêm…' : !p.stock ? 'Tạm hết hàng' : p.price == null ? 'Chưa có giá' : !p.selectedSku ? 'Chưa có SKU' : 'Thêm vào giỏ'}
       </button>}
     </div>

@@ -23,7 +23,7 @@ interface Props {
   onSelectShortcut: (category: Category | null, shortcut?: CategoryShortcut) => void;
   onOpenProduct: (product: Product) => void;
   onToggleSaved: (id: string) => void;
-  onAddToCart: (product: Product) => Promise<void>;
+  onAddToCart: (product: Product, source: HTMLElement) => Promise<void>;
   onNotify?: (message: string) => void;
   onRetryCategories: () => void;
 }
@@ -223,7 +223,7 @@ function HomeShelf({ category, priceCeiling, saved, onBrowse, onSelectShortcut, 
       : displayProducts.length ? <ProductCarousel label={title} itemCount={displayProducts.length}>
         {displayProducts.map(product => <ProductCard key={`${product.id}:${product.selectedSku ?? product.id}`}
           product={product} saved={saved.includes(product.id)} onSave={() => onToggleSaved(product.id)}
-          onDetail={() => onOpenProduct(product)} onAddToCart={() => onAddToCart(product)} />)}
+          onDetail={() => onOpenProduct(product)} onAddToCart={source => onAddToCart(product, source)} />)}
       </ProductCarousel>
       : <div className="home-load"><p>Chưa có sản phẩm phù hợp với bộ lọc này.</p>{activeFilter && <button type="button" onClick={() => setActiveFilter(null)}>Xem tất cả {title}</button>}</div>}
   </section>;
@@ -355,7 +355,7 @@ export function HomePage({ categories, categorySource, priceCeiling, recentlyVie
               saved={actions.saved.includes(product.id)}
               onSave={() => actions.onToggleSaved(product.id)}
               onDetail={() => actions.onOpenProduct(product)}
-              onAddToCart={() => actions.onAddToCart(product)}
+              onAddToCart={source => actions.onAddToCart(product, source)}
             />
           ))}
         </ProductCarousel>

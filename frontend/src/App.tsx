@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { searchProducts, getCategories, getBrands, getTechnicalFilters, getPriceRange, getDataSource, specKeys, type SpecSelection, type SpecKey, type FacetGroup, type SearchParams, type Product, type Category } from './services/productApi';
 import { addCartItem, getCart } from './services/cartApi';
 import { ApiError } from './services/apiClient';
@@ -19,6 +19,7 @@ import { clearRecentlyViewed, getRecentlyViewed, recordRecentlyViewed } from './
 const money = (n: number | null) => n == null ? 'Chưa có giá' : new Intl.NumberFormat('vi-VN').format(n) + '₫';
 const pageSize = 6;
 const catalogHash = '#/tim-kiem';
+type CartFlyer = { id: number; left: number; top: number; dx: number; dy: number };
 
 // Đường dẫn trang chi tiết: #/san-pham/<id>?sku=<sku>
 type ProductRoute = { productId: string; sku?: string } | null;
@@ -59,8 +60,12 @@ export default function App() {
   const [cartToken] = useState(getCartToken);
   const [cartCount, setCartCount] = useState(0);
   const [toast, setToast] = useState('');
+  const [cartFlyer, setCartFlyer] = useState<CartFlyer | null>(null);
   const [scrolled, setScrolled] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const flySequence = useRef(0);
+  const cartButtonRef = useRef<HTMLButtonElement>(null);
   const openedFromList = useRef(false);
   const resultsRef = useRef<HTMLElement>(null);
   const scrollFromMenu = useRef(false);
@@ -144,7 +149,10 @@ export default function App() {
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  useEffect(() => () => clearTimeout(toastTimer.current), []);
+  useEffect(() => () => {
+    clearTimeout(toastTimer.current);
+    clearTimeout(flyTimer.current);
+  }, []);
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 32);
     onScroll();
@@ -159,6 +167,23 @@ export default function App() {
     }
   }, [route, cartOpen, searchNonce]);
   const showToast = useCallback((message: string) => { setToast(message); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3500); }, []);
+  const flyToCart = useCallback((source?: HTMLElement) => {
+    const target = cartButtonRef.current;
+    if (!source || !target) return;
+    const from = source.getBoundingClientRect();
+    const to = target.getBoundingClientRect();
+    const left = from.left + from.width / 2 - 14;
+    const top = from.top + from.height / 2 - 14;
+    setCartFlyer({
+      id: ++flySequence.current,
+      left,
+      top,
+      dx: to.left + to.width / 2 - (left + 14),
+      dy: to.top + to.height / 2 - (top + 14),
+    });
+    clearTimeout(flyTimer.current);
+    flyTimer.current = setTimeout(() => setCartFlyer(null), 800);
+  }, []);
   // Lời chào sau khi đăng nhập (kèm thông báo gộp giỏ khách nếu có).
   useEffect(() => {
     const message = window.sessionStorage.getItem('techstore-login-toast');
@@ -203,11 +228,12 @@ export default function App() {
     window.history.replaceState(null, '', routeHash(route.productId, sku));
     setRoute({ productId: route.productId, sku });
   };
-  const addToCart = async (product: Product, quantity: number, buyNow: boolean) => {
+  const addToCart = async (product: Product, quantity: number, buyNow: boolean, source?: HTMLElement) => {
     if (!product.selectedSku) { showToast('Không xác định được SKU của sản phẩm.'); return; }
     try {
       const cart = await addCartItem(cartToken, product.selectedSku, quantity);
       setCartCount(cart.itemCount);
+      flyToCart(source);
       showToast(`Đã thêm ${quantity} × ${product.variantName ?? product.name} vào giỏ hàng.`);
       if (buyNow) openCart();
     } catch (error) {
@@ -289,7 +315,7 @@ export default function App() {
       <header className="store-header"><div className="header-inner">
         <a className="logo" href="#" onClick={goHome}><span className="logo-symbol">t<span>•</span></span>TechStore<span className="logo-period">.</span></a>
         <SearchBox value={draft} onChange={setDraft} onSearch={search} onSelectProduct={selectSuggestedProduct} onClear={route ? () => setDraft('') : undefined} criteria={criteria}/>
-        <button className={`cart-nav-button ${cartOpen ? 'is-active' : ''}`} aria-label={`Mở giỏ hàng, ${cartCount} sản phẩm`} aria-current={cartOpen ? 'page' : undefined} onClick={openCart}><Icon name="cart"/><span>Giỏ hàng</span><b>{cartCount}</b></button>
+        <button ref={cartButtonRef} className={`cart-nav-button ${cartOpen ? 'is-active' : ''}`} aria-label={`Mở giỏ hàng, ${cartCount} sản phẩm`} aria-current={cartOpen ? 'page' : undefined} onClick={openCart}><Icon name="cart"/><span>Giỏ hàng</span><b key={cartCount}>{cartCount}</b></button>
         <button className={`saved-button ${savedOnly ? 'is-active' : ''}`} aria-pressed={savedOnly} onClick={toggleSavedView}><Icon name="heart"/><span>Đã lưu</span><b>{saved.length}</b></button>
         <AccountMenu/>
       </div></header>
@@ -303,7 +329,7 @@ export default function App() {
           onBrowse={browseFromHome}
           onSelectShortcut={selectFromMenu}
           onOpenProduct={product => openDetail(product.id, product.selectedSku ?? product.variants[0]?.sku)}
-          onToggleSaved={toggleSaved} onAddToCart={product => addToCart(product, 1, false)}
+          onToggleSaved={toggleSaved} onAddToCart={(product, source) => addToCart(product, 1, false, source)}
           onNotify={showToast}
           onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }}/>
         : <>
@@ -335,5 +361,13 @@ export default function App() {
     </main>
     {!cartOpen && <footer className="site-footer container"><div><a href="#" className="footer-logo" onClick={goHome}>TechStore<span>.</span></a><p>Chọn công nghệ tốt, sống tiện nghi hơn.</p></div><small>© 2026 TechStore</small></footer>}
     {toast && <div className="toast" role="status"><Icon name="cart" size={18}/>{toast}</div>}
+    {cartFlyer && <span key={cartFlyer.id} className="cart-flyer" aria-hidden="true"
+      style={{
+        left: cartFlyer.left,
+        top: cartFlyer.top,
+        '--fly-x': `${cartFlyer.dx}px`,
+        '--fly-y': `${cartFlyer.dy}px`,
+      } as CSSProperties}
+      onAnimationEnd={() => setCartFlyer(null)}><Icon name="cart" size={18}/></span>}
   </div>;
 }

@@ -46,7 +46,7 @@ export interface ProductPageProps {
   onOpenProduct: (id: string, sku?: string) => void;
   onBack: () => void;
   onCategory: (categoryName: string) => void;
-  onAddToCart: (product: Product, quantity: number, buyNow: boolean) => void;
+  onAddToCart: (product: Product, quantity: number, buyNow: boolean, source?: HTMLElement) => void;
   onViewed?: (product: Product) => void;
 }
 
@@ -203,8 +203,8 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
         </div>
 
         <div className="pdp-actions">
-          <button className="pdp-add-cart" disabled={!canBuy} onClick={() => onAddToCart(p, quantity, false)}><Icon name="cart" size={18}/>Thêm vào giỏ</button>
-          <button className="pdp-buy-now" disabled={!canBuy} onClick={() => onAddToCart(p, quantity, true)}><b>Mua ngay</b><small>Giao tận nơi hoặc nhận tại cửa hàng</small></button>
+          <button className="pdp-add-cart" disabled={!canBuy} onClick={event => onAddToCart(p, quantity, false, event.currentTarget)}><Icon name="cart" size={18}/>Thêm vào giỏ</button>
+          <button className="pdp-buy-now" disabled={!canBuy} onClick={event => onAddToCart(p, quantity, true, event.currentTarget)}><b>Mua ngay</b><small>Giao tận nơi hoặc nhận tại cửa hàng</small></button>
         </div>
         <button className={`pdp-save ${saved(p.id) ? 'is-saved' : ''}`} aria-pressed={saved(p.id)} onClick={() => onSave(p.id)}><Icon name="heart" size={16}/>{saved(p.id) ? 'Đã lưu sản phẩm' : 'Lưu để xem sau'}</button>
       </div>
