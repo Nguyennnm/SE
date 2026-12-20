@@ -347,6 +347,9 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
                   </button>
                   <div className="cart-product-info">
                     <button type="button" className="cart-item-link" onClick={() => onOpenProduct(item.productId, item.sku)}>{item.name}</button>
+                    {/* UC19: hiển thị cấu hình, màu và SKU để phân biệt các biến thể cùng mẫu */}
+                    <p className="cart-item-meta">{[item.ramGb ? `RAM ${item.ramGb}GB` : '', item.storageGb ? `Bộ nhớ ${item.storageGb}GB` : '', item.color ? `Màu ${item.color}` : ''].filter(Boolean).join(' · ') || item.category}</p>
+                    <small className="cart-item-sku">SKU: {item.sku}</small>
                   </div>
                 </div>
                 <div className={`cart-unit-price ${item.priceChanged ? 'has-change' : ''}`}>
