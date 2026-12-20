@@ -228,6 +228,9 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
                   if (block.type === 'feature') {
                     return <p key={i} className="pdp-desc-feature"><b>{block.label}:</b> {block.body}</p>;
                   }
+                  if (block.type === 'list') {
+                    return <ul key={i} className="pdp-desc-list">{block.items.map((item, k) => <li key={k}>{item}</li>)}</ul>;
+                  }
                   if (block.type === 'image') {
                     return <figure key={`${block.src}-${i}`} className="pdp-desc-figure" data-image-order={block.order}>
                       <img src={block.src} alt={block.alt} loading="lazy" referrerPolicy="no-referrer"/>
