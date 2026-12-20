@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CatalogSection } from './CatalogSection';
 import { CatalogManager } from './CatalogManager';
 import { readAdminCatalog, type AdminCatalogRecord } from '../../services/catalogAdminApi';
+import { Icon } from '../Icon';
 import './catalog-product.css';
 
 interface Product extends AdminCatalogRecord {
@@ -12,6 +13,12 @@ interface Product extends AdminCatalogRecord {
   specifications: Record<string, unknown>;
   official_source_url: string | null;
   has_active_variant: boolean;
+  variant_count?: number;
+  active_variant_count?: number;
+  min_price?: string | number | null;
+  max_price?: string | number | null;
+  total_stock?: number;
+  image_url?: string | null;
 }
 
 interface Choice { id: string; name: string; is_active: boolean }
@@ -19,19 +26,56 @@ interface Options { categories: Choice[]; brands: Choice[] }
 const emptyOptions: Options = { categories: [], brands: [] };
 const specText = (value: unknown) => typeof value === 'string' ? value : JSON.stringify(value);
 
+const moneyVnd = (value: string | number | null | undefined) => {
+  if (value == null || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? `${new Intl.NumberFormat('vi-VN').format(num)}₫` : null;
+};
+
+const SPEC_TEMPLATES: { label: string; keys: string[] }[] = [
+  { label: '+ Mẫu Laptop', keys: ['cpu', 'ram', 'storage', 'screen', 'gpu', 'os', 'usage', 'weight'] },
+  { label: '+ Mẫu Điện thoại', keys: ['cpu_chipset', 'ram', 'storage', 'screen', 'rear_camera', 'battery', 'os'] },
+  { label: '+ Mẫu Tablet', keys: ['cpu_chipset', 'ram', 'storage', 'screen', 'battery', 'os'] },
+];
+
 function Specifications({ values }: { values: Record<string, unknown> }) {
   const [rows, setRows] = useState(() => Object.entries(values).map(([key, value], id) => ({
     id, key, value: specText(value), original: JSON.stringify(value),
   })));
   const [nextId, setNextId] = useState(rows.length);
+
+  function applyTemplate(keys: string[]) {
+    setRows(previous => {
+      const existingKeys = new Set(previous.map(r => r.key.trim().toLowerCase()));
+      let cursor = nextId;
+      const additions = keys
+        .filter(k => !existingKeys.has(k.toLowerCase()))
+        .map(k => ({ id: cursor++, key: k, value: '', original: '""' }));
+      if (!additions.length) return previous;
+      setNextId(cursor);
+      return [...previous, ...additions];
+    });
+  }
+
   return (
     <fieldset className="ca-specifications">
-      <legend>Thông số kỹ thuật</legend>
+      <legend>
+        Thông số kỹ thuật <span className="ca-spec-count">{rows.length} trường</span>
+      </legend>
+      <div className="ca-spec-templates">
+        <span>Chèn nhanh:</span>
+        {SPEC_TEMPLATES.map(tpl => (
+          <button type="button" key={tpl.label} className="ca-spec-tpl-btn" onClick={() => applyTemplate(tpl.keys)}>
+            {tpl.label}
+          </button>
+        ))}
+      </div>
+      {!rows.length && <p className="ca-spec-empty">Chưa có thông số kỹ thuật. Chọn mẫu gợi ý ở trên hoặc bấm “+ Thêm thông số”.</p>}
       {rows.map(row => <div key={row.id} className="ca-spec-row">
-        <input name="spec_key" maxLength={100} defaultValue={row.key} placeholder="Tên thông số" aria-label="Tên thông số" />
-        <input name="spec_value" defaultValue={row.value} placeholder="Giá trị" aria-label="Giá trị thông số" />
+        <input name="spec_key" maxLength={100} defaultValue={row.key} placeholder="Tên thông số (vd: cpu, ram…)" aria-label="Tên thông số" />
+        <input name="spec_value" defaultValue={row.value} placeholder="Giá trị thông số" aria-label="Giá trị thông số" />
         <input name="spec_original" type="hidden" value={row.original} />
-        <button type="button" className="ca-text-button" aria-label={`Xóa thông số ${row.key || 'mới'}`}
+        <button type="button" className="ca-text-button ca-text-warn" aria-label={`Xóa thông số ${row.key || 'mới'}`}
           onClick={() => setRows(previous => previous.filter(item => item.id !== row.id))}>Xóa</button>
       </div>)}
       <button type="button" className="ca-text-button" onClick={() => {
@@ -85,13 +129,39 @@ function ProductFields({ product, options }: { product?: Product; options: Optio
   </>;
 }
 
+function ProductThumb({ src }: { src?: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return <span className="ca-row-icon"><Icon name="box" size={17} /></span>;
+  }
+  return (
+    <span className="ca-prod-thumb">
+      <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} />
+    </span>
+  );
+}
+
+function formatPriceRange(minPrice?: string | number | null, maxPrice?: string | number | null): string {
+  const minText = moneyVnd(minPrice);
+  const maxText = moneyVnd(maxPrice);
+  if (!minText) return 'Chưa có giá';
+  if (!maxText || minText === maxText) return minText;
+  return `${minText} – ${maxText}`;
+}
+
+function readHashParam(key: string): string {
+  if (typeof window === 'undefined') return '';
+  const query = window.location.hash.split('?')[1] ?? '';
+  return new URLSearchParams(query).get(key) ?? '';
+}
+
 function Products() {
   const [options, setOptions] = useState<Options>(emptyOptions);
   const [optionsError, setOptionsError] = useState('');
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [retry, setRetry] = useState(0);
-  const [category, setCategory] = useState('');
-  const [brand, setBrand] = useState('');
+  const [category, setCategory] = useState(() => readHashParam('category_id'));
+  const [brand, setBrand] = useState(() => readHashParam('brand_id'));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -116,6 +186,7 @@ function Products() {
       <option value="">Mọi thương hiệu</option>{filterOptions(options.brands)}
     </select>
   </>;
+
   return <>
     {optionsError && <p className="ca-form-error">
       Không tải được danh mục và thương hiệu. <button type="button" className="ca-text-button"
@@ -124,11 +195,80 @@ function Products() {
     <CatalogManager<Product> resource="products" noun="sản phẩm" codeLength={160} nameLength={255}
       statusLabels={{ active: 'Đang kinh doanh', inactive: 'Ngừng kinh doanh', enable: 'Bán lại', disable: 'Ngừng kinh doanh' }}
       extraFilters={{ category_id: category, brand_id: brand }} filterControls={filters}
+      onClearExtraFilters={() => { setCategory(''); setBrand(''); }}
       createDisabled={optionsLoading || Boolean(optionsError)}
+      extraStat={summary => ({
+        label: 'Chưa có SKU hoạt động',
+        value: (summary.withoutActiveVariant ?? 0).toLocaleString('vi-VN'),
+        hint: summary.withoutActiveVariant ? 'Cần cấu hình biến thể để bán' : 'Tất cả sản phẩm đang bán đều có SKU',
+        tone: summary.withoutActiveVariant ? 'amber' : 'green',
+      })}
+      renderIcon={product => <ProductThumb src={product.image_url} />}
       columns={[
-        { title: 'Danh mục', cell: product => product.category_name },
-        { title: 'Thương hiệu', cell: product => product.brand_name },
-        { title: 'Phiên bản', cell: product => product.has_active_variant ? 'Có SKU hoạt động' : 'Chưa có SKU hoạt động' },
+        {
+          title: 'Phân loại',
+          cell: product => (
+            <div className="ca-prod-taxonomy">
+              <span className="ca-prod-cat">{product.category_name}</span>
+              <span className="ca-prod-brand">{product.brand_name}</span>
+            </div>
+          ),
+        },
+        {
+          title: 'Phiên bản & Kho',
+          cell: product => {
+            const activeSku = product.active_variant_count ?? (product.has_active_variant ? 1 : 0);
+            const totalSku = product.variant_count ?? activeSku;
+            const stock = product.total_stock ?? 0;
+            return (
+              <div className="ca-count-stack">
+                <span className={`ca-sku-pill${activeSku > 0 ? ' has-sku' : ' no-sku'}`}>
+                  {activeSku > 0 ? `${activeSku}/${totalSku} SKU` : 'Chưa có SKU'}
+                </span>
+                {activeSku > 0 && (
+                  <small className={stock <= 0 ? 'ca-stock-empty' : stock <= 5 ? 'ca-stock-low' : ''}>
+                    Khả dụng: {stock.toLocaleString('vi-VN')} sp
+                  </small>
+                )}
+              </div>
+            );
+          },
+        },
+        {
+          title: 'Khoảng giá',
+          cell: product => <strong className="ca-prod-price">{formatPriceRange(product.min_price, product.max_price)}</strong>,
+        },
+      ]}
+      extraRowActions={product => (
+        <a
+          className="ca-text-button"
+          href={`#/san-pham/${encodeURIComponent(product.id)}`}
+          title={`Mở trang sản phẩm ${product.name}`}
+        >
+          Xem bán
+        </a>
+      )}
+      confirmStatusNote={product =>
+        product.is_active && (product.active_variant_count ?? 0) > 0 ? (
+          <p className="ca-confirm-warn">
+            <Icon name="info" size={16} />
+            <span>
+              Sản phẩm này có <strong>{product.active_variant_count} SKU</strong> đang hoạt động
+              {(product.total_stock ?? 0) > 0 ? ` với tổng tồn khả dụng ${product.total_stock} sp` : ''}. Khi ngừng kinh
+              doanh, sản phẩm sẽ ẩn khỏi cửa hàng.
+            </span>
+          </p>
+        ) : null
+      }
+      csvColumns={[
+        { header: 'Slug / Mã', value: p => p.code },
+        { header: 'Tên sản phẩm', value: p => p.name },
+        { header: 'Danh mục', value: p => p.category_name },
+        { header: 'Thương hiệu', value: p => p.brand_name },
+        { header: 'SKU hoạt động', value: p => p.active_variant_count ?? 0 },
+        { header: 'Tồn khả dụng', value: p => p.total_stock ?? 0 },
+        { header: 'Khoảng giá', value: p => formatPriceRange(p.min_price, p.max_price) },
+        { header: 'Trạng thái', value: p => p.is_active ? 'Đang kinh doanh' : 'Ngừng kinh doanh' },
       ]}
       extraFields={product => <ProductFields product={product} options={options} />}
       readExtraFields={readProductFields} />
