@@ -40,17 +40,15 @@ const variantLabel = (v: ProductVariant) => {
 export interface ProductPageProps {
   productId: string;
   sku?: string;
-  saved: (id: string) => boolean;
-  onSave: (id: string) => void;
   onSkuChange: (sku: string) => void;
   onOpenProduct: (id: string, sku?: string) => void;
   onBack: () => void;
   onCategory: (categoryName: string) => void;
-  onAddToCart: (product: Product, quantity: number, buyNow: boolean, source?: HTMLElement) => void;
+  onAddToCart: (product: Product, quantity: number, buyNow: boolean, source?: HTMLElement) => Promise<void> | void;
   onViewed?: (product: Product) => void;
 }
 
-export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpenProduct, onBack, onCategory, onAddToCart, onViewed }: ProductPageProps) {
+export function ProductPage({ productId, sku, onSkuChange, onOpenProduct, onBack, onCategory, onAddToCart, onViewed }: ProductPageProps) {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; status: number } | null>(null);
@@ -206,7 +204,6 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
           <button className="pdp-add-cart" disabled={!canBuy} onClick={event => onAddToCart(p, quantity, false, event.currentTarget)}><Icon name="cart" size={18}/>Thêm vào giỏ</button>
           <button className="pdp-buy-now" disabled={!canBuy} onClick={event => onAddToCart(p, quantity, true, event.currentTarget)}><b>Mua ngay</b><small>Giao tận nơi hoặc nhận tại cửa hàng</small></button>
         </div>
-        <button className={`pdp-save ${saved(p.id) ? 'is-saved' : ''}`} aria-pressed={saved(p.id)} onClick={() => onSave(p.id)}><Icon name="heart" size={16}/>{saved(p.id) ? 'Đã lưu sản phẩm' : 'Lưu để xem sau'}</button>
       </div>
     </section>
 
@@ -258,7 +255,7 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
 
     {similar.length > 0 && <section className="pdp-similar">
       <div className="pdp-similar-head"><h2>Sản phẩm tương tự cùng phân khúc</h2><p>Cùng danh mục, mức giá gần nhất</p></div>
-      <div className="product-results pdp-similar-grid">{similar.map(s => <ProductCard key={`${s.id}:${s.selectedSku}`} product={s} saved={saved(s.id)} onSave={() => onSave(s.id)} onDetail={() => onOpenProduct(s.id, s.selectedSku)}/>)}</div>
+      <div className="product-results pdp-similar-grid">{similar.map(s => <ProductCard key={`${s.id}:${s.selectedSku}`} product={s} onDetail={() => onOpenProduct(s.id, s.selectedSku)} onAddToCart={async source => { await onAddToCart(s, 1, false, source); }}/>)}</div>
     </section>}
   </div>;
 }

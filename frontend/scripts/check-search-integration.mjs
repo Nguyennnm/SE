@@ -28,7 +28,7 @@ try {
   const missing = tablet.items.find(p => p.price === null);
   assert(missing); assert.equal(missing.rating, null);
   for (const product of [...result.items, missing]) {
-    const html = renderToStaticMarkup(React.createElement(ProductCard, { product, saved: false, onSave() {}, onDetail() {} }));
+    const html = renderToStaticMarkup(React.createElement(ProductCard, { product, onDetail() {} }));
     assert(!html.includes('NaN')); assert(html.includes('Chưa có đánh giá'));
     if (product.price === null) assert(html.includes('Chưa có giá'));
   }
@@ -56,7 +56,7 @@ try {
   for (const p of sameModel) {
     const detail = await api.getProduct(p.id, undefined, p.selectedSku);
     assert.equal(detail.price, p.price); assert.equal(detail.stock, p.stock); assert.equal(detail.imageUrl, p.imageUrl);
-    const html = renderToStaticMarkup(React.createElement(ProductCard, { product: p, saved: false, onSave() {}, onDetail() {} }));
+    const html = renderToStaticMarkup(React.createElement(ProductCard, { product: p, onDetail() {} }));
     assert(html.includes(p.selectedSku)); assert(html.includes(p.variantName.replaceAll('&', '&amp;')));
     for (const variant of detail.variants.slice(0, 3)) {
       const changed = api.selectProductVariant(detail, variant.sku);

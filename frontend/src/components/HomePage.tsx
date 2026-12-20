@@ -16,13 +16,11 @@ interface Props {
   categories: Category[];
   categorySource: string;
   priceCeiling: number | null;
-  saved: string[];
   recentlyViewed: Product[];
   onClearRecentlyViewed: () => void;
   onBrowse: (category?: Category) => void;
   onSelectShortcut: (category: Category | null, shortcut?: CategoryShortcut) => void;
   onOpenProduct: (product: Product) => void;
-  onToggleSaved: (id: string) => void;
   onAddToCart: (product: Product, source: HTMLElement) => Promise<void>;
   onNotify?: (message: string) => void;
   onRetryCategories: () => void;
@@ -82,8 +80,8 @@ type ActiveQuickFilter =
   | { kind: 'usage'; value: string; label: string }
   | { kind: 'price'; minimum: number; maximum: number | null; label: string };
 
-function HomeShelf({ category, priceCeiling, saved, onBrowse, onSelectShortcut, onOpenProduct, onToggleSaved, onAddToCart, onLoaded, featuredAlternatives }: Pick<Props,
-  'saved' | 'priceCeiling' | 'onBrowse' | 'onSelectShortcut' | 'onOpenProduct' | 'onToggleSaved' | 'onAddToCart'> & {
+function HomeShelf({ category, priceCeiling, onBrowse, onSelectShortcut, onOpenProduct, onAddToCart, onLoaded, featuredAlternatives }: Pick<Props,
+  'priceCeiling' | 'onBrowse' | 'onSelectShortcut' | 'onOpenProduct' | 'onAddToCart'> & {
   category?: Category;
   onLoaded?: (categoryCode: string, products: Product[]) => void;
   featuredAlternatives?: Product[];
@@ -222,7 +220,7 @@ function HomeShelf({ category, priceCeiling, saved, onBrowse, onSelectShortcut, 
       : error ? <div className="home-load" role="alert"><p>Không tải được sản phẩm.</p><button type="button" onClick={() => setRetry(value => value + 1)}>Thử lại</button></div>
       : displayProducts.length ? <ProductCarousel label={title} itemCount={displayProducts.length}>
         {displayProducts.map(product => <ProductCard key={`${product.id}:${product.selectedSku ?? product.id}`}
-          product={product} saved={saved.includes(product.id)} onSave={() => onToggleSaved(product.id)}
+          product={product}
           onDetail={() => onOpenProduct(product)} onAddToCart={source => onAddToCart(product, source)} />)}
       </ProductCarousel>
       : <div className="home-load"><p>Chưa có sản phẩm phù hợp với bộ lọc này.</p>{activeFilter && <button type="button" onClick={() => setActiveFilter(null)}>Xem tất cả {title}</button>}</div>}
@@ -352,8 +350,6 @@ export function HomePage({ categories, categorySource, priceCeiling, recentlyVie
             <ProductCard
               key={`recent:${product.id}:${product.selectedSku ?? product.id}`}
               product={product}
-              saved={actions.saved.includes(product.id)}
-              onSave={() => actions.onToggleSaved(product.id)}
               onDetail={() => actions.onOpenProduct(product)}
               onAddToCart={source => actions.onAddToCart(product, source)}
             />
