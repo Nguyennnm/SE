@@ -113,7 +113,8 @@ function toCart(rows: CartItemRow[], couponCode: string | null, discount = 0, co
       id: Number(row.id),
       sku: row.sku,
       productId: String(row.product_id),
-      name: row.model_name,
+      // Tên biến thể (vd. "iPhone 16 128GB") để khách phân biệt các phiên bản cùng mẫu trong giỏ (UC19)
+      name: row.variant_name || row.model_name,
       brand: row.brand,
       category: row.category,
       categoryCode: row.category_code,

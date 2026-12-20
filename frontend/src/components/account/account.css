@@ -221,3 +221,7 @@
 .nav-promotion-link{color:#bc4f12;font-size:12px;font-weight:700;white-space:nowrap}
 .nav-promotion-link:hover{text-decoration:underline}
 @media(max-width:600px){.acc-card-orders{padding:20px 16px}.order-card{grid-template-columns:1fr auto}.order-card-status{grid-row:2}.order-card>strong{grid-column:2;grid-row:1}.order-detail-info{grid-template-columns:1fr}.order-detail-info dt{margin-top:4px}.order-item{grid-template-columns:minmax(0,1fr) 35px}.order-item>strong{grid-column:1/-1;text-align:right}}
+
+.order-repay{margin:0 0 16px;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.order-repay-button{border:0;border-radius:10px;background:#1f63e9;color:#fff;font-weight:600;padding:10px 18px;cursor:pointer}
+.order-repay-button:disabled{opacity:.6;cursor:default}
