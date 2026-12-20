@@ -141,9 +141,10 @@ async function readCart(client: PoolClient, userId: number): Promise<CartRow[]> 
     [userId]
   );
   if (!cart.rows[0]) return [];
+  // PostgreSQL không cho FOR UPDATE trên bảng ở phía LEFT JOIN (có thể NULL),
+  // nên khóa dòng tồn kho của các SKU trong giỏ bằng một truy vấn riêng trước.
   await client.query(
-    `SELECT i.variant_id
-     FROM inventory_items i
+    `SELECT i.id FROM inventory_items i
      JOIN cart_items ci ON ci.variant_id = i.variant_id
      WHERE ci.cart_id = $1
      ORDER BY i.variant_id

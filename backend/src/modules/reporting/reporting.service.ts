@@ -38,7 +38,8 @@ const RANGE = (column: string, a = 1, b = 2) =>
 
 /** Điều kiện đơn được tính doanh thu (BR15). */
 function revenueCondition(cols: OrderColumns): string {
-  return `o.status = 'completed'${cols.payment ? ` AND o.payment_status IN ('paid', 'succeeded', 'success')` : ''}`;
+  // COD (payment_status = 'not_required') thu tiền khi giao, nên đơn Hoàn tất vẫn tính doanh thu.
+  return `o.status = 'completed'${cols.payment ? ` AND o.payment_status IN ('paid', 'not_required')` : ''}`;
 }
 
 /** CTE: tổng tiền hàng và giảm giá của từng đơn. */

@@ -16,10 +16,11 @@ export function CustomersSection() {
   const [selected, setSelected] = useState<number | null>(null);
   const [editing, setEditing] = useState<Customer | 'new' | null>(null);
   const [flash, setFlash] = useState('');
+  const [version, setVersion] = useState(0);   // tăng sau mỗi lần lưu để khung chi tiết tải lại (sửa lỗi B009)
   const list = useLoad(() => searchCustomers(q, page), [q, page]);
 
   const saved = (customer: Customer, message: string) => {
-    setEditing(null); setFlash(message); setSelected(customer.id); list.reload();
+    setEditing(null); setFlash(message); setSelected(customer.id); setVersion(v => v + 1); list.reload();
   };
 
   return <>
@@ -45,13 +46,13 @@ export function CustomersSection() {
           <span>Trang {page}/{list.data.pagination?.totalPages}</span>
           <button className="adm-btn" disabled={page >= (list.data.pagination?.totalPages ?? 1)} onClick={() => setPage(page + 1)}>Sau ›</button></div>}
       </section>
-      <section className="adm-panel">{selected ? <CustomerDetail id={selected} canWrite={canWrite} onEdit={c => { setFlash(''); setEditing(c); }}/> : <Empty>Chọn một hồ sơ để xem chi tiết.</Empty>}</section>
+      <section className="adm-panel">{selected ? <CustomerDetail id={selected} version={version} canWrite={canWrite} onEdit={c => { setFlash(''); setEditing(c); }}/> : <Empty>Chọn một hồ sơ để xem chi tiết.</Empty>}</section>
     </div>}
   </>;
 }
 
-function CustomerDetail({ id, canWrite, onEdit }: { id: number; canWrite: boolean; onEdit: (c: Customer) => void }) {
-  const { data, error, loading, reload } = useLoad(() => getCustomer(id), [id]);
+function CustomerDetail({ id, version, canWrite, onEdit }: { id: number; version: number; canWrite: boolean; onEdit: (c: Customer) => void }) {
+  const { data, error, loading, reload } = useLoad(() => getCustomer(id), [id, version]);
   if (loading || error || !data) return <LoadState loading={loading} error={error} reload={reload}/>;
   const c = data.customer;
   return <div id="customer-detail">
