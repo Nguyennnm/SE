@@ -51,28 +51,56 @@ export function updateClause(entries: ColumnEntry[]) {
 
 const fields = 'id::text AS id, code, name, description, is_active';
 
+export interface CatalogSummary {
+  total: number;
+  active: number;
+  inactive: number;
+  linkedProducts?: number;
+}
+
 export function taxonomyStore(db: Pool, table: 'categories' | 'brands') {
   const source = `public.${table}`;
+  const fk = table === 'categories' ? 'category_id' : 'brand_id';
+  const richFields = `r.id::text AS id, r.code, r.name, r.description, r.is_active,
+    (SELECT COUNT(*)::int FROM public.products p WHERE p.${fk} = r.id) AS product_count,
+    (SELECT COUNT(*)::int FROM public.products p WHERE p.${fk} = r.id AND p.is_active) AS active_product_count`;
   return {
-    list(filters: CatalogFilters) {
-      return catalogPage(db, `SELECT ${fields}, id AS sort_id FROM ${source} r`,
-        catalogCriteria(filters, 'r.name', 'r.code'), filters.page);
+    async list(filters: CatalogFilters) {
+      const [pageResult, summaryResult] = await Promise.all([
+        catalogPage(db, `SELECT ${richFields}, r.id AS sort_id FROM ${source} r`,
+          catalogCriteria(filters, 'r.name', 'r.code'), filters.page),
+        db.query<{ total: number; active: number; inactive: number; linked_products: number }>(
+          `SELECT COUNT(*)::int AS total,
+                  COUNT(*) FILTER (WHERE is_active)::int AS active,
+                  COUNT(*) FILTER (WHERE NOT is_active)::int AS inactive,
+                  (SELECT COUNT(*)::int FROM public.products p WHERE p.${fk} IS NOT NULL) AS linked_products
+           FROM ${source}`),
+      ]);
+      const row = summaryResult.rows[0];
+      const summary: CatalogSummary = {
+        total: Number(row?.total ?? 0),
+        active: Number(row?.active ?? 0),
+        inactive: Number(row?.inactive ?? 0),
+        linkedProducts: Number(row?.linked_products ?? 0),
+      };
+      return { ...pageResult, summary };
     },
     async get(id: string) {
-      const result = await db.query(`SELECT ${fields} FROM ${source} WHERE id = $1`, [id]);
+      const result = await db.query(`SELECT ${richFields} FROM ${source} r WHERE r.id = $1`, [id]);
       return result.rows[0] ?? notFound();
     },
     async create(changes: CatalogChanges) {
       const entries = Object.entries(changes);
-      const result = await db.query(`INSERT INTO ${source} ${insertClause(entries)} RETURNING ${fields}`,
+      const result = await db.query<{ id: string }>(`INSERT INTO ${source} ${insertClause(entries)} RETURNING id::text AS id`,
         entries.map(([, value]) => value));
-      return result.rows[0];
+      return this.get(result.rows[0].id);
     },
     async update(id: string, changes: CatalogChanges) {
       const entries = Object.entries(changes);
-      const result = await db.query(`UPDATE ${source} SET ${updateClause(entries)}
-        WHERE id = $${entries.length + 1} RETURNING ${fields}`, [...entries.map(([, value]) => value), id]);
-      return result.rows[0] ?? notFound();
+      const result = await db.query<{ id: string }>(`UPDATE ${source} SET ${updateClause(entries)}
+        WHERE id = $${entries.length + 1} RETURNING id::text AS id`, [...entries.map(([, value]) => value), id]);
+      if (!result.rows[0]) notFound();
+      return this.get(result.rows[0].id);
     },
   };
 }
