@@ -4,8 +4,8 @@ import { Icon } from './Icon';
 
 const money = (n: number | null | undefined) => n == null ? 'Chưa có giá' : new Intl.NumberFormat('vi-VN').format(n) + '₫';
 
-export function ProductDetails({ product: p, saved, onSave, onSelect, onClose }: {
-  product: Product; saved: boolean; onSave: () => void; onSelect: (sku: string) => void; onClose: () => void;
+export function ProductDetails({ product: p, onSelect, onClose }: {
+  product: Product; onSelect: (sku: string) => void; onClose: () => void;
 }) {
   return <>
     <button className="dialog-close" aria-label="Đóng thông tin sản phẩm" onClick={onClose}><Icon name="close"/></button>
@@ -21,7 +21,6 @@ export function ProductDetails({ product: p, saved, onSave, onSelect, onClose }:
           <b>{v.variant_name}</b><span>{money(v.selling_price_vnd)} · {v.stock > 0 ? 'Còn hàng' : 'Tạm hết hàng'}</span><small>SKU: {v.sku}</small>
         </button>)}</div>
       </fieldset>
-      <button className="primary-btn" onClick={onSave}><Icon name="heart" size={17}/>{saved ? 'Đã lưu sản phẩm' : 'Lưu để xem sau'}</button>
     </div>
   </>;
 }

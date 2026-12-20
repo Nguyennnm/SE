@@ -312,19 +312,13 @@ try {
   await until(() => window.location.hash.includes('#/san-pham/1'), 'Chọn gợi ý khi ở trang chi tiết điều hướng sang sản phẩm được chọn');
   console.log('PASS Task A2: searching and picking autocomplete suggestions from detail page.');
 
-  // UC15 Navigation from detail page: Category nav & Saved button exit detail cleanly
+  // UC15 Navigation from detail page: Category nav exits detail cleanly
   const phoneNav = [...document.querySelectorAll('nav.category-nav button')].find(
     (b) => b.textContent.trim() === 'Điện thoại'
   );
   await act(async () => phoneNav.click());
   await until(() => !document.querySelector('.pdp') && searchCalls.at(-1).category === 'phone', 'Bấm danh mục khi đang ở trang chi tiết phải quay về danh sách theo danh mục');
-
-  // Open detail then click "Đã lưu"
-  await act(async () => document.querySelector('.product h3 button').click());
-  await until(() => document.querySelector('.pdp'));
-  await act(async () => document.querySelector('.saved-button').click());
-  await until(() => !document.querySelector('.pdp') && document.querySelector('#results-title')?.textContent.includes('Sản phẩm đã lưu'), 'Bấm Đã lưu từ trang chi tiết phải chuyển sang danh sách đã lưu');
-  console.log('PASS UC15 navigation: initial catalog, pagination, category nav and saved view from detail page.');
+  console.log('PASS UC15 navigation: initial catalog, pagination and category nav from detail page.');
 } finally {
   await act(async () => root.unmount());
   globalThis.fetch = originalFetch;
