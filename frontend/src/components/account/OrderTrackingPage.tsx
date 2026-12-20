@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { cancelOrder, getMyOrders, getOrderDetail, type TrackedOrder, type TrackedOrderSummary } from '../../services/orderApi';
+import { cancelOrder, getMyOrders, getOrderDetail, startVnpayPayment, type TrackedOrder, type TrackedOrderSummary } from '../../services/orderApi';
 import { AccountShell, Notice, dateTime, money } from './ui';
 import { getSessionUser } from '../../services/session';
 import './account.css';
@@ -28,6 +28,8 @@ export function OrderTrackingPage({ orderCode, historyMode = false }: { orderCod
   const [retry, setRetry] = useState(0);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelError, setCancelError] = useState('');
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState('');
   const [cancelNotice, setCancelNotice] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
@@ -101,6 +103,20 @@ export function OrderTrackingPage({ orderCode, historyMode = false }: { orderCod
             ? 'COD'
             : detail.paymentMethod === 'vnpay' ? 'VNPay Sandbox' : 'Sandbox'} · {paymentLabel(detail.paymentStatus)}</dd>
         </dl>
+        {detail.paymentMethod === 'vnpay' && detail.status === 'pending' && detail.paymentStatus !== 'paid' && <div className="order-repay">
+          {/* UC21: giao dịch VNPay thất bại/bị hủy thì khách được thanh toán lại cho cùng đơn */}
+          {payError && <Notice kind="error">{payError}</Notice>}
+          <button className="order-repay-button" type="button" disabled={paying} onClick={async () => {
+            setPaying(true); setPayError('');
+            try {
+              const start = await startVnpayPayment(detail.orderCode);
+              window.location.assign(start.paymentUrl);
+            } catch (err) {
+              setPayError(err instanceof Error ? err.message : 'Không thể mở VNPay Sandbox.');
+              setPaying(false);
+            }
+          }}>{paying ? 'Đang kết nối...' : detail.paymentStatus === 'pending' ? 'Thanh toán qua VNPay Sandbox' : 'Thanh toán lại qua VNPay Sandbox'}</button>
+        </div>}
         {cancelNotice && <Notice kind="success">{cancelNotice}</Notice>}
         {cancelError && <Notice kind="error">{cancelError}</Notice>}
         {detail.status === 'pending' && <form className="order-cancel-form" onSubmit={submitCancellation}>
