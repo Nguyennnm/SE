@@ -47,9 +47,10 @@ export interface ProductPageProps {
   onBack: () => void;
   onCategory: (categoryName: string) => void;
   onAddToCart: (product: Product, quantity: number, buyNow: boolean) => void;
+  onViewed?: (product: Product) => void;
 }
 
-export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpenProduct, onBack, onCategory, onAddToCart }: ProductPageProps) {
+export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpenProduct, onBack, onCategory, onAddToCart, onViewed }: ProductPageProps) {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; status: number } | null>(null);
@@ -83,6 +84,11 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
     getSimilarProducts(product, controller.signal).then(items => { if (!controller.signal.aborted) setSimilar(items); }).catch(() => undefined);
     return () => controller.abort();
   }, [product?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!product) return;
+    onViewed?.(product);
+  }, [product, onViewed]);
 
   useEffect(() => { setImageIndex(0); setQuantity(1); }, [product?.selectedSku]);
 
@@ -201,7 +207,6 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
           <button className="pdp-buy-now" disabled={!canBuy} onClick={() => onAddToCart(p, quantity, true)}><b>Mua ngay</b><small>Giao tận nơi hoặc nhận tại cửa hàng</small></button>
         </div>
         <button className={`pdp-save ${saved(p.id) ? 'is-saved' : ''}`} aria-pressed={saved(p.id)} onClick={() => onSave(p.id)}><Icon name="heart" size={16}/>{saved(p.id) ? 'Đã lưu sản phẩm' : 'Lưu để xem sau'}</button>
-        <small className="mock-disclaimer">Giá tham khảo từ catalog. Tồn kho phục vụ demo. Giỏ hàng không giữ hàng trong kho (BR05).</small>
       </div>
     </section>
 

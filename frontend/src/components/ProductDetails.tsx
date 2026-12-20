@@ -22,7 +22,6 @@ export function ProductDetails({ product: p, saved, onSave, onSelect, onClose }:
         </button>)}</div>
       </fieldset>
       <button className="primary-btn" onClick={onSave}><Icon name="heart" size={17}/>{saved ? 'Đã lưu sản phẩm' : 'Lưu để xem sau'}</button>
-      <small className="mock-disclaimer">Giá tham khảo từ catalog. Tồn kho phục vụ demo.</small>
     </div>
   </>;
 }

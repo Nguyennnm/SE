@@ -80,6 +80,7 @@ try {
   console.log('PASS autocomplete: cancellation, stale responses, Escape, empty results and error state.');
   const actualCalls = [];
   globalThis.fetch = (url, options) => { actualCalls.push(String(url)); return originalFetch(url, options); };
+  window.history.replaceState(null, '', '#/tim-kiem');
   await act(async () => root.render(React.createElement(App)));
   const nav = text => [...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === text);
   const brand = text => [...document.querySelectorAll('.brand-choices label')].find(label => label.textContent.trim() === text)?.querySelector('input');

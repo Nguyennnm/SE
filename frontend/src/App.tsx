@@ -11,11 +11,14 @@ import { PriceFilter } from './components/PriceFilter';
 import { CategoryMegaMenu, type CategoryShortcut } from './components/CategoryMegaMenu';
 import { Icon } from './components/Icon';
 import { ProductArt } from './components/ProductArt';
+import { HomePage } from './components/HomePage';
 import { AccountMenu } from './components/account/AccountMenu';
+import { clearRecentlyViewed, getRecentlyViewed, recordRecentlyViewed } from './utils/recentlyViewed';
 
 
 const money = (n: number | null) => n == null ? 'Chưa có giá' : new Intl.NumberFormat('vi-VN').format(n) + '₫';
 const pageSize = 6;
+const catalogHash = '#/tim-kiem';
 
 // Đường dẫn trang chi tiết: #/san-pham/<id>?sku=<sku>
 type ProductRoute = { productId: string; sku?: string } | null;
@@ -49,11 +52,14 @@ export default function App() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
   const [saved, setSaved] = useState<string[]>([]);
+  const [recentlyViewed, setRecentlyViewed] = useState<Product[]>(() => getRecentlyViewed());
   const [route, setRoute] = useState<ProductRoute>(parseRoute);
   const [cartOpen, setCartOpen] = useState(() => window.location.hash === '#/gio-hang');
+  const [catalogOpen, setCatalogOpen] = useState(() => window.location.hash === catalogHash);
   const [cartToken] = useState(getCartToken);
   const [cartCount, setCartCount] = useState(0);
   const [toast, setToast] = useState('');
+  const [scrolled, setScrolled] = useState(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const openedFromList = useRef(false);
   const resultsRef = useRef<HTMLElement>(null);
@@ -98,6 +104,7 @@ export default function App() {
   }, [retry]);
 
   useEffect(() => {
+    if (!catalogOpen) return;
     const controller = new AbortController();
     setFacetLoading(true); setFacetError(''); setBrandOptions([]); setFacetGroups([]);
     Promise.all([getBrands(controller.signal, categoryCode), getTechnicalFilters(categoryCode, controller.signal)])
@@ -105,9 +112,10 @@ export default function App() {
       .catch(() => { if (!controller.signal.aborted) setFacetError('Không tải được bộ lọc.'); })
       .finally(() => { if (!controller.signal.aborted) setFacetLoading(false); });
     return () => controller.abort();
-  }, [categoryCode, retry]);
+  }, [categoryCode, retry, catalogOpen]);
 
   useEffect(() => {
+    if (!catalogOpen) return;
     const controller = new AbortController();
     setLoading(true);
     setError('');
@@ -120,14 +128,29 @@ export default function App() {
       if (!controller.signal.aborted) { setError(err instanceof Error ? err.message : 'Không tải được sản phẩm.'); setTotal(0); }
     }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [criteriaKey, retry, searchNonce]);
+  }, [criteriaKey, retry, searchNonce, catalogOpen]);
 
   useEffect(() => {
-    const onHash = () => { setRoute(parseRoute()); setCartOpen(window.location.hash === '#/gio-hang'); };
+    const onHash = () => {
+      const nextRoute = parseRoute();
+      const nextCart = window.location.hash === '#/gio-hang';
+      setRoute(nextRoute); setCartOpen(nextCart);
+      if (!nextRoute && !nextCart) {
+        const nextCatalog = window.location.hash === catalogHash;
+        setCatalogOpen(nextCatalog);
+        if (!nextCatalog) { reset(); setQuery(''); setDraft(''); }
+      }
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   useEffect(() => () => clearTimeout(toastTimer.current), []);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 32);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
   useEffect(() => {
     if (!route && !cartOpen && scrollFromMenu.current) {
       scrollFromMenu.current = false;
@@ -166,9 +189,9 @@ export default function App() {
   };
   const exitToList = () => {
     openedFromList.current = false;
-    if (window.location.hash) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-    }
+    if (route || cartOpen) window.history.replaceState(null, '', catalogHash);
+    else if (window.location.hash !== catalogHash) window.location.hash = catalogHash;
+    setCatalogOpen(true);
     setRoute(null);
     setCartOpen(false);
   };
@@ -203,7 +226,7 @@ export default function App() {
   };
   const toggleSpec = (key: SpecKey, value: string) => { setSpecs(old => ({ ...old, [key]: old[key]?.includes(value) ? old[key]!.filter(v => v !== value) : [...(old[key] ?? []), value] })); setPage(1); };
   const search = (value: string) => {
-    if (route || cartOpen) exitToList();
+    if (!catalogOpen || route || cartOpen) exitToList();
     setQuery(value.trim());
     setDraft(value);
     setPage(1);
@@ -219,7 +242,7 @@ export default function App() {
     try { resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* jsdom */ }
   };
   const toggleSavedView = () => {
-    if (route || cartOpen) {
+    if (!catalogOpen || route || cartOpen) {
       exitToList();
       setSavedOnly(true);
     } else {
@@ -230,7 +253,14 @@ export default function App() {
   const goHome = (e?: { preventDefault(): void }) => {
     e?.preventDefault();
     reset();
-    search('');
+    setQuery(''); setDraft('');
+    openedFromList.current = false;
+    setCatalogOpen(false); setRoute(null); setCartOpen(false);
+    if (window.location.hash) window.location.hash = '';
+    else window.scrollTo(0, 0);
+  };
+  const browseFromHome = (nextCategory?: Category) => {
+    reset(); changeCategory(nextCategory?.name ?? 'Tất cả'); search('');
   };
   const selectFromMenu = (nextCategory: Category | null, shortcut?: CategoryShortcut) => {
     reset();
@@ -242,24 +272,41 @@ export default function App() {
     search('');
   };
   const toggleSaved = (id: string) => setSaved(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id]);
+  const handleProductViewed = useCallback((product: Product) => {
+    setRecentlyViewed(recordRecentlyViewed(product));
+  }, []);
+  const handleClearRecentlyViewed = useCallback(() => {
+    setRecentlyViewed(clearRecentlyViewed());
+  }, []);
   const filterCount = brands.length + Number(category !== 'Tất cả') + Number(priceFilterActive) + Number(inStock) + specKeys.reduce((sum, key) => sum + (specs[key]?.length ?? 0), 0);
   const priceLabel = minPrice > 0
     ? `${money(minPrice)}${maxPriceActive ? ` – ${money(maxPrice)}` : ' trở lên'}`
     : `Đến ${money(maxPrice)}`;
 
-  return <div className="store">
-    <div className="announcement"><span>Thiết bị tốt. Lựa chọn thông minh.</span><span className="preview-label">{source === 'postgresql' ? 'CATALOG ĐIỆN TỬ · TỒN KHO DEMO' : source === 'mock' ? 'CHẾ ĐỘ DỮ LIỆU MẪU' : 'CATALOG ĐIỆN TỬ'}</span></div>
-    <header className="store-header"><div className="header-inner">
-      <a className="logo" href="#" onClick={goHome}><span className="logo-symbol">t<span>•</span></span>TechStore<span className="logo-period">.</span></a>
-      <SearchBox value={draft} onChange={setDraft} onSearch={search} onSelectProduct={selectSuggestedProduct} onClear={route ? () => setDraft('') : undefined} criteria={criteria}/>
-      <button className={`cart-nav-button ${cartOpen ? 'is-active' : ''}`} aria-label={`Mở giỏ hàng, ${cartCount} sản phẩm`} aria-current={cartOpen ? 'page' : undefined} onClick={openCart}><Icon name="cart"/><span>Giỏ hàng</span><b>{cartCount}</b></button>
-      <button className={`saved-button ${savedOnly ? 'is-active' : ''}`} aria-pressed={savedOnly} onClick={toggleSavedView}><Icon name="heart"/><span>Đã lưu</span><b>{saved.length}</b></button>
-      <AccountMenu/>
-    </div></header>
-    <CategoryMegaMenu categories={categoryOptions} categorySource={source} selectedCode={categoryCode} priceCeiling={priceCeiling}
-      onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }} onSelect={selectFromMenu}/>
+  return <div className={`store${!route && !cartOpen && !catalogOpen ? ' home-store' : ''}`}>
+    <div className="announcement"><span>Thiết bị tốt. Lựa chọn thông minh.</span></div>
+    <div className={`sticky-header-shell${scrolled ? ' is-scrolled' : ''}`}>
+      <header className="store-header"><div className="header-inner">
+        <a className="logo" href="#" onClick={goHome}><span className="logo-symbol">t<span>•</span></span>TechStore<span className="logo-period">.</span></a>
+        <SearchBox value={draft} onChange={setDraft} onSearch={search} onSelectProduct={selectSuggestedProduct} onClear={route ? () => setDraft('') : undefined} criteria={criteria}/>
+        <button className={`cart-nav-button ${cartOpen ? 'is-active' : ''}`} aria-label={`Mở giỏ hàng, ${cartCount} sản phẩm`} aria-current={cartOpen ? 'page' : undefined} onClick={openCart}><Icon name="cart"/><span>Giỏ hàng</span><b>{cartCount}</b></button>
+        <button className={`saved-button ${savedOnly ? 'is-active' : ''}`} aria-pressed={savedOnly} onClick={toggleSavedView}><Icon name="heart"/><span>Đã lưu</span><b>{saved.length}</b></button>
+        <AccountMenu/>
+      </div></header>
+      <CategoryMegaMenu categories={categoryOptions} categorySource={source} selectedCode={categoryCode} priceCeiling={priceCeiling}
+        onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }} onSelect={selectFromMenu}/>
+    </div>
     <main className={`container ${cartOpen ? 'cart-main' : ''}`}>
-      {route ? <ProductPage productId={route.productId} sku={route.sku} saved={id => saved.includes(id)} onSave={toggleSaved} onSkuChange={changeDetailSku} onOpenProduct={openDetail} onBack={closeDetail} onCategory={name => { exitToList(); reset(); changeCategory(name); search(''); }} onAddToCart={addToCart}/> : cartOpen ? <CartPage token={cartToken} onCountChange={setCartCount} onContinueShopping={closeCart} onOpenProduct={openDetail}/> : <>
+      {route ? <ProductPage productId={route.productId} sku={route.sku} saved={id => saved.includes(id)} onSave={toggleSaved} onSkuChange={changeDetailSku} onOpenProduct={openDetail} onBack={closeDetail} onCategory={name => { exitToList(); reset(); changeCategory(name); search(''); }} onAddToCart={addToCart} onViewed={handleProductViewed}/> : cartOpen ? <CartPage token={cartToken} onCountChange={setCartCount} onContinueShopping={closeCart} onOpenProduct={openDetail}/> : !catalogOpen ?
+        <HomePage categories={categoryOptions} categorySource={source} priceCeiling={priceCeiling} saved={saved}
+          recentlyViewed={recentlyViewed} onClearRecentlyViewed={handleClearRecentlyViewed}
+          onBrowse={browseFromHome}
+          onSelectShortcut={selectFromMenu}
+          onOpenProduct={product => openDetail(product.id, product.selectedSku ?? product.variants[0]?.sku)}
+          onToggleSaved={toggleSaved} onAddToCart={product => addToCart(product, 1, false)}
+          onNotify={showToast}
+          onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }}/>
+        : <>
       <div className="breadcrumb"><a href="#" onClick={goHome}>Trang chủ</a><Icon name="chevron" size={12}/><span>{category === 'Tất cả' ? 'Danh sách sản phẩm' : category}</span></div>
       <section className="campaign"><div className="campaign-copy"><span className="campaign-label"><span/> TECHNOLOGY FOR EVERYDAY</span><h1>Công nghệ đúng gu.<br/><span>Hiệu năng đúng nhu cầu.</span></h1><p>Từ góc học tập đến bàn làm việc, tìm thiết bị dành riêng cho bạn.</p><button onClick={() => { reset(); search(''); }}>Khám phá bộ sưu tập <Icon name="arrow" size={17}/></button></div><div className="campaign-art"><span className="orbit orbit-one"/><span className="orbit orbit-two"/><ProductArt color="#79a7f2" name="Laptop"/><div className="floating-tag"><Icon name="spark" size={16}/><span>Cho mọi ý tưởng lớn</span></div></div><span className="campaign-index">01 / EVERYDAY ESSENTIALS</span></section>
       <section ref={resultsRef} className="search-results" aria-labelledby="results-title">
@@ -286,7 +333,7 @@ export default function App() {
       </>}
       {!cartOpen && <section className="service-strip">{[['shield', 'Chính hãng 100%', 'An tâm về nguồn gốc'], ['truck', 'Giao hàng nhanh', 'Đồng hành mọi nơi'], ['return', 'Đổi trả thuận tiện', 'Hỗ trợ theo chính sách'], ['headphones', 'Tư vấn tận tâm', 'Lựa chọn cùng chuyên gia']].map(([icon, title, text]) => <div key={icon}><Icon name={icon} size={25}/><span><b>{title}</b><small>{text}</small></span></div>)}</section>}
     </main>
-    {!cartOpen && <footer className="site-footer container"><div><a href="#" className="footer-logo" onClick={goHome}>TechStore<span>.</span></a><p>Chọn công nghệ tốt, sống tiện nghi hơn.</p></div><span>Giá theo snapshot catalog · Tồn kho mô phỏng</span><small>© 2026 TechStore</small></footer>}
+    {!cartOpen && <footer className="site-footer container"><div><a href="#" className="footer-logo" onClick={goHome}>TechStore<span>.</span></a><p>Chọn công nghệ tốt, sống tiện nghi hơn.</p></div><small>© 2026 TechStore</small></footer>}
     {toast && <div className="toast" role="status"><Icon name="cart" size={18}/>{toast}</div>}
   </div>;
 }
