@@ -5,7 +5,11 @@ import { ActionConfirmation } from './ActionConfirmation';
 import { ChatInput } from './ChatInput';
 import { ChatMessage } from './ChatMessage';
 
-const examples = ['Laptop học AI dưới 25 triệu', 'RTX 4050 có chạy PyTorch được không?'];
+const suggestedQuestions = [
+  'Tôi có thể đổi trả trong bao lâu và cần đáp ứng điều kiện gì?',
+  'Cửa hàng bảo hành sản phẩm như thế nào?',
+  'Giao hàng thường mất bao lâu?',
+];
 
 export function ChatWindow({ chat, onClose }: { chat: ReturnType<typeof useChat>; onClose: () => void }) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -39,9 +43,9 @@ export function ChatWindow({ chat, onClose }: { chat: ReturnType<typeof useChat>
       <div className="ai-chat-log" ref={listRef} role="log" aria-label="Tin nhắn trong cuộc trò chuyện" aria-live="polite">
         {!messages.length && !queuedMessage && !busy && !error && (
           <div className="ai-chat-welcome">
-            <h3>Bạn đang tìm thiết bị nào?</h3>
-            <div>{examples.map(example => (
-              <button type="button" key={example} onClick={() => void chat.send(example)}>{example}<Icon name="arrow" size={15} /></button>
+            <h3>Bạn cần hỗ trợ gì?</h3>
+            <div>{suggestedQuestions.map(question => (
+              <button type="button" key={question} onClick={() => void chat.send(question)}>{question}<Icon name="arrow" size={15} /></button>
             ))}</div>
           </div>
         )}
