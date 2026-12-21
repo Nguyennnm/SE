@@ -7,8 +7,8 @@ import type { CheckoutInput } from './order.validation.js';
 import type { PaymentResult, PaymentResultInput } from './order.validation.js';
 import { promotionService } from '../promotions/promotion.service.js';
 import { env } from '../../config/env.js';
-import { dateFormat, ProductCode, VnpLocale } from 'vnpay';
-import { parseVnpayQuery, vnpayClient } from './vnpay.js';
+import { ProductCode, VnpLocale } from 'vnpay';
+import { parseVnpayQuery, vnpayClient, vnpayPaymentWindow } from './vnpay.js';
 
 export interface CheckoutOrder {
   id: number;
@@ -683,12 +683,9 @@ export class OrderService {
       );
 
       const clientIp = ipAddr.replace(/^::ffff:/, '');
-      const createdAt = new Date();
-      const expiresAt = new Date(createdAt.getTime() + 15 * 60_000);
       const paymentUrl = vnpayClient.buildPaymentUrl({
         vnp_Amount: Number(order.total_vnd),
-        vnp_CreateDate: dateFormat(createdAt),
-        vnp_ExpireDate: dateFormat(expiresAt),
+        ...vnpayPaymentWindow(),
         vnp_IpAddr: clientIp === '::1' ? '127.0.0.1' : clientIp || '127.0.0.1',
         vnp_TxnRef: transactionCode,
         vnp_OrderInfo: `Thanh toan don hang ${order.order_code}`,

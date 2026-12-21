@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { buildServer, DEFAULT_CONFIG } from 'pay-sandbox';
-import { dateFormat, HashAlgorithm, ProductCode, VNPay, VnpLocale } from 'vnpay';
+import { HashAlgorithm, ProductCode, VNPay, VnpLocale } from 'vnpay';
+import { vnpayPaymentWindow } from '../src/modules/order/vnpay.js';
+
+assert.deepEqual(vnpayPaymentWindow(new Date('2026-12-21T16:55:00Z')), {
+  vnp_CreateDate: 20261221235500,
+  vnp_ExpireDate: 20261222001000,
+});
 
 const config = DEFAULT_CONFIG.providers.vnpay;
 const sandbox = await buildServer({
@@ -19,11 +25,9 @@ try {
     secureSecret: config.hashSecret,
     hashAlgorithm: HashAlgorithm.SHA512,
   });
-  const createdAt = new Date();
   const paymentUrl = vnpay.buildPaymentUrl({
     vnp_Amount: 125_000,
-    vnp_CreateDate: dateFormat(createdAt),
-    vnp_ExpireDate: dateFormat(new Date(createdAt.getTime() + 15 * 60_000)),
+    ...vnpayPaymentWindow(),
     vnp_IpAddr: '127.0.0.1',
     vnp_TxnRef: 'VNP-TEST-ORDER-001',
     vnp_OrderInfo: 'Thanh toan don hang test',
