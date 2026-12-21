@@ -10,6 +10,16 @@ export type DescriptionBlock =
   | { type: 'list'; items: string[] }
   | { type: 'image'; src: string; alt: string; caption?: string; order: number };
 
+export interface DescriptionContext {
+  hasEditorialDescription?: boolean;
+  brand?: string;
+  category?: string;
+  warranty?: string;
+  ramGb?: number | null;
+  storage?: string;
+  specs?: Record<string, unknown>;
+}
+
 const ROMAN_HEADING = /^(I|II|III|IV|V)\.\s+\S/;
 const NUMBERED_HEADING = /^\d+\.\s+\S/;
 const COLON_LABEL = /^[^.:!?]{3,70}:\s*$/;
@@ -86,16 +96,152 @@ function isCaptionCandidate(line: string): boolean {
   return line.length >= 16 && line.length <= 140;
 }
 
+function buildStructuredSpecOverview(
+  lines: string[],
+  orderedImages: string[],
+  productName: string,
+  context: DescriptionContext
+): DescriptionBlock[] | null {
+  const specs = context.specs ?? {};
+  const val = (...keys: string[]): string => {
+    for (const key of keys) {
+      const raw = specs[key];
+      if (typeof raw === 'string' || typeof raw === 'number') {
+        const cleaned = sanitizeBranding(String(raw));
+        if (cleaned) return cleaned;
+      }
+    }
+    return '';
+  };
+
+  type FeatureRow = { label: string; body: string };
+  type SpecSection = { title: string; rows: FeatureRow[] };
+  const addRow = (rows: FeatureRow[], label: string, body: string) => {
+    if (!body) return;
+    if (rows.some((r) => r.body.toLowerCase() === body.toLowerCase())) return;
+    rows.push({ label, body });
+  };
+
+  const perfRows: FeatureRow[] = [];
+  addRow(perfRows, 'Vi xử lý', val('cpu_chipset', 'cpu', 'chipset'));
+  addRow(perfRows, 'Card đồ họa', val('gpu'));
+  const ramVal = val('ram') || (context.ramGb ? `${context.ramGb}GB` : '');
+  addRow(perfRows, 'RAM', ramVal);
+  const storageRaw = val('ssd', 'storage') || (context.storage ? sanitizeBranding(context.storage) : '');
+  if (storageRaw && !ramVal.toLowerCase().includes(storageRaw.toLowerCase())) {
+    addRow(perfRows, val('ssd') ? 'Ổ cứng SSD' : 'Bộ nhớ lưu trữ', storageRaw);
+  }
+  addRow(perfRows, 'Nhu cầu sử dụng', val('usage'));
+
+  const displayRows: FeatureRow[] = [];
+  const mainDisplay = val('display', 'screen');
+  addRow(displayRows, 'Màn hình', mainDisplay);
+  const screenSize = val('screen_size');
+  if (screenSize && !mainDisplay.toLowerCase().includes(screenSize.toLowerCase())) {
+    addRow(displayRows, 'Kích thước màn hình', screenSize);
+  }
+  const screenTech = val('screen_tech');
+  if (screenTech && !mainDisplay.toLowerCase().includes(screenTech.toLowerCase())) {
+    addRow(displayRows, 'Công nghệ tấm nền', screenTech);
+  }
+  const resolution = val('resolution');
+  if (resolution && !mainDisplay.toLowerCase().includes(resolution.toLowerCase())) {
+    addRow(displayRows, 'Độ phân giải', resolution);
+  }
+  const refreshRate = val('refresh_rate');
+  if (refreshRate && !mainDisplay.toLowerCase().includes(refreshRate.toLowerCase())) {
+    addRow(displayRows, 'Tần số quét', refreshRate);
+  }
+  addRow(displayRows, 'Độ sáng', val('brightness'));
+
+  const mediaRows: FeatureRow[] = [];
+  addRow(mediaRows, 'Camera sau', val('rear_camera'));
+  addRow(mediaRows, 'Camera trước', val('front_camera'));
+  addRow(mediaRows, val('webcam') ? 'Webcam' : 'Camera', val('webcam', 'camera'));
+  addRow(mediaRows, 'Pin', val('battery'));
+  addRow(mediaRows, 'Công suất sạc', val('charging_power'));
+  addRow(mediaRows, 'Cổng kết nối', val('ports'));
+  const wireless = [val('wireless_connectivity'), val('connectivity')]
+    .filter(Boolean)
+    .filter((item, idx, arr) => arr.findIndex((x) => x.toLowerCase() === item.toLowerCase()) === idx)
+    .join(', ');
+  addRow(mediaRows, 'Kết nối không dây', wireless);
+
+  const designRows: FeatureRow[] = [];
+  addRow(designRows, 'Hệ điều hành', val('os'));
+  addRow(designRows, 'Màu sắc', val('color'));
+  addRow(designRows, 'Kích thước', val('dimensions', 'dimensions_weight'));
+  addRow(designRows, 'Trọng lượng', val('weight'));
+  if (context.brand) addRow(designRows, 'Thương hiệu', sanitizeBranding(context.brand));
+  const warrantyVal = context.warranty ? sanitizeBranding(context.warranty) : val('warranty');
+  addRow(designRows, 'Bảo hành', warrantyVal);
+
+  const sections: SpecSection[] = [
+    { title: 'Hiệu năng & Bộ nhớ', rows: perfRows },
+    { title: 'Màn hình & Hiển thị', rows: displayRows },
+    { title: 'Camera, Pin & Kết nối', rows: mediaRows },
+    { title: 'Thiết kế, Phần mềm & Bảo hành', rows: designRows },
+  ].filter((sec) => sec.rows.length > 0);
+
+  if (!sections.length) return null;
+
+  const cleanProductName = sanitizeBranding(productName) || productName;
+  const blocks: DescriptionBlock[] = [];
+  if (lines.length) {
+    blocks.push({ type: 'heading', level: 2, text: 'Tổng quan sản phẩm' });
+    for (const line of lines) {
+      blocks.push({ type: 'paragraph', text: line });
+    }
+  } else {
+    blocks.push({ type: 'heading', level: 2, text: `Tổng quan cấu hình ${cleanProductName}` });
+  }
+
+  let imgCursor = 0;
+  const takeImage = (caption?: string): DescriptionBlock | null => {
+    if (imgCursor >= orderedImages.length) return null;
+    const src = orderedImages[imgCursor++];
+    return {
+      type: 'image',
+      src,
+      alt: caption || `${cleanProductName} - Hình ${imgCursor}`,
+      caption,
+      order: imgCursor,
+    };
+  };
+
+  for (const sec of sections) {
+    blocks.push({ type: 'heading', level: 3, text: sec.title });
+    for (const row of sec.rows) {
+      blocks.push({ type: 'feature', label: row.label, body: row.body });
+    }
+    const img = takeImage(`${cleanProductName} - ${sec.title}`);
+    if (img) blocks.push(img);
+  }
+
+  while (imgCursor < orderedImages.length) {
+    const img = takeImage();
+    if (img) blocks.push(img);
+  }
+
+  return blocks;
+}
+
 export function buildDescriptionBlocks(
   rawDescription: string | undefined,
   images: string[],
-  productName: string
+  productName: string,
+  context?: DescriptionContext
 ): DescriptionBlock[] {
   const lines = sanitizeDescriptionLines(rawDescription);
   const orderedImages: string[] = [];
   for (const url of images) {
     const clean = url.trim();
     if (clean && !orderedImages.includes(clean)) orderedImages.push(clean);
+  }
+
+  if (context?.hasEditorialDescription === false) {
+    const structured = buildStructuredSpecOverview(lines, orderedImages, productName, context);
+    if (structured) return structured;
   }
 
   if (!lines.length) {

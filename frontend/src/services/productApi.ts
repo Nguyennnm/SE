@@ -28,6 +28,7 @@ export interface Product {
   price: number | null; originalPrice: number | null; stock: number; rating: number | null; reviews: number | null;
   processor: string; ram: number | null; storage: string; display: string;
   imageUrl?: string; images: string[]; variants: ProductVariant[]; description?: string;
+  hasEditorialDescription?: boolean;
   selectedSku?: string;
   sold30d?: number; demoSold30d?: number;
   variantName?: string; variantCount?: number; variantColor?: string;
@@ -48,8 +49,43 @@ export interface FacetGroup {
 export interface SearchParams extends SpecSelection { q: string; category: string; brands: string[]; minPrice?: number; maxPrice?: number; inStock: boolean; sort: string; page: number; limit: number; ids?: string[] }
 interface Envelope<T> { success: boolean; data: T; pagination?: Pagination }
 
+function findSiblingEditorialText(p: ApiProduct, active?: ProductVariant): string | undefined {
+  const candidates = (p.variants ?? []).filter(
+    item => item !== active && Boolean(item.source_description_text?.trim())
+  );
+  if (!candidates.length) return undefined;
+  const brandNeedle = p.brand?.trim().toLowerCase() || '';
+  const stopWords = new Set(['laptop', 'điện', 'thoại', 'máy', 'tính', 'bảng', 'di', 'động']);
+  const nameTokens = (p.name?.trim().toLowerCase() || '')
+    .split(/\s+/)
+    .filter(tok => tok.length >= 3 && !stopWords.has(tok));
+
+  const verified = (brandNeedle || nameTokens.length)
+    ? candidates.filter(item => {
+        const lower = item.source_description_text!.toLowerCase();
+        const brandMatch = brandNeedle ? lower.includes(brandNeedle) : false;
+        const tokenMatches = nameTokens.filter(tok => lower.includes(tok)).length;
+        return brandMatch || tokenMatches >= Math.min(2, Math.max(1, nameTokens.length));
+      })
+    : candidates;
+  if (!verified.length) return undefined;
+
+  return verified
+    .map((item, idx) => {
+      const lower = item.source_description_text!.toLowerCase();
+      let score = 0;
+      if (brandNeedle && lower.includes(brandNeedle)) score += 100;
+      score += nameTokens.filter(tok => lower.includes(tok)).length * 10;
+      if (active?.ram_gb != null && item.ram_gb === active.ram_gb) score += 15;
+      if (active?.storage_gb != null && item.storage_gb === active.storage_gb) score += 15;
+      return { text: item.source_description_text!.trim(), score, idx };
+    })
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)[0]?.text;
+}
+
 function adaptProduct(p: ApiProduct, preferredSku?: string): Product {
-  const selected = preferredSku ? p.variants?.find(v => v.sku === preferredSku) : undefined;
+  const wantedSku = preferredSku?.trim().toLowerCase();
+  const selected = wantedSku ? p.variants?.find(v => v.sku.toLowerCase() === wantedSku) : undefined;
   const v = selected ?? p.variants?.[0];
   const variantImages = p.images?.filter(i => v?.id != null && String(i.variant_id) === String(v.id));
   const rawImages = variantImages?.length ? variantImages : p.images?.filter(i => i.variant_id == null);
@@ -61,8 +97,18 @@ function adaptProduct(p: ApiProduct, preferredSku?: string): Product {
     for (const key of keys) if (typeof specs[key] === 'string' || typeof specs[key] === 'number') return String(specs[key]);
     return '';
   };
-  const rawDescription = v?.source_description_text || v?.short_description || p.description || p.short_description || undefined;
+  const ownEditorial = v?.source_description_text?.trim() || p.description?.trim() || undefined;
+  const siblingEditorial = ownEditorial ? undefined : findSiblingEditorialText(p, v);
+  const editorialText = ownEditorial ?? siblingEditorial;
+  const shortText = v?.short_description?.trim() || p.short_description?.trim() || undefined;
+  const introShort = !ownEditorial && siblingEditorial && shortText
+    ? (/[.!?…"”]$/.test(shortText) ? shortText : `${shortText}.`)
+    : undefined;
+  const rawDescription = editorialText
+    ? (introShort ? `${introShort}\n${editorialText}` : editorialText)
+    : shortText;
   const description = rawDescription ? sanitizeDescriptionText(rawDescription) || undefined : undefined;
+  const hasEditorialDescription = Boolean(editorialText);
   return {
     id: String(p.id), name: p.name, brand: p.brand, category: p.category,
     price: (v ? v.selling_price_vnd : p.price) == null ? null : Number(v ? v.selling_price_vnd : p.price), originalPrice: p.original_price == null ? null : Number(p.original_price),
@@ -70,7 +116,7 @@ function adaptProduct(p: ApiProduct, preferredSku?: string): Product {
     processor: text('cpu', 'cpu_chipset', 'chipset', 'Bộ vi xử lý', 'CPU') || 'Xem thông số chi tiết',
     ram: v?.ram_gb ?? null, storage: v?.storage_gb ? `${v.storage_gb}GB` : text('storage'),
     display: text('screen', 'display', 'Màn hình') || 'Chưa có thông tin',
-    imageUrl: images?.[0]?.image_url ?? (p.images ? undefined : p.image_url), images: images?.map(i => i.image_url) ?? [], variants: p.variants ?? [], description, selectedSku: v?.sku,
+    imageUrl: images?.[0]?.image_url ?? (p.images ? undefined : p.image_url), images: images?.map(i => i.image_url) ?? [], variants: p.variants ?? [], description, hasEditorialDescription, selectedSku: v?.sku,
     sold30d: p.sold_30d == null ? undefined : Number(p.sold_30d),
     demoSold30d: p.demo_sold_30d == null ? undefined : Number(p.demo_sold_30d),
     variantName: v?.variant_name, variantCount: p.variant_count ?? p.variants?.length ?? 0,
@@ -81,7 +127,8 @@ function adaptProduct(p: ApiProduct, preferredSku?: string): Product {
   };
 }
 export function selectProductVariant(product: Product, sku: string): Product {
-  if (!product.source?.variants?.some(v => v.sku === sku)) return product;
+  const wanted = sku.trim().toLowerCase();
+  if (!product.source?.variants?.some(v => v.sku.toLowerCase() === wanted)) return product;
   return adaptProduct(product.source, sku);
 }
 export function searchQuery(params: SearchParams) {
@@ -104,6 +151,20 @@ export async function searchProducts(params: SearchParams, signal?: AbortSignal)
 export async function getProduct(id: string, signal?: AbortSignal, preferredSku?: string) {
   const { data } = await apiClient.get<Envelope<ApiProduct>>(`/products/${encodeURIComponent(id)}`, { signal });
   return adaptProduct(data.data, preferredSku);
+}
+export async function findProductBySku(sku: string, signal?: AbortSignal): Promise<{ id: string; sku: string } | null> {
+  const target = sku.trim().toLowerCase();
+  if (!target) return null;
+  const { items } = await searchProducts(
+    { q: sku.trim(), category: 'Tất cả', brands: [], inStock: false, sort: 'relevant', page: 1, limit: 12 },
+    signal
+  );
+  for (const item of items) {
+    const matchedVariant = item.variants.find(v => v.sku.toLowerCase() === target);
+    if (matchedVariant) return { id: item.id, sku: matchedVariant.sku };
+    if (item.selectedSku?.toLowerCase() === target) return { id: item.id, sku: item.selectedSku };
+  }
+  return null;
 }
 export async function getCategories(signal?: AbortSignal) {
   const { data } = await apiClient.get<Envelope<Category[]>>('/categories', { signal });
