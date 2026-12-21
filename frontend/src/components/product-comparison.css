@@ -1,0 +1,22 @@
+.compare-tray { position:fixed; left:20px; bottom:20px; z-index:32; max-width:calc(100vw - 200px); display:flex; align-items:center; gap:9px; flex-wrap:wrap; padding:9px; background:#fff; border:1px solid #d7e4f4; border-radius:12px; box-shadow:0 8px 22px #132c5126; }
+.compare-picks { display:flex; flex-wrap:wrap; gap:6px; min-width:0; }
+.compare-picks button { min-width:0; display:flex; align-items:center; gap:4px; border:1px solid #d9e6f8; background:#f0f5ff; color:#204e9c; border-radius:7px; padding:6px; font-size:11px; }
+.compare-picks span { max-width:155px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.compare-primary { background:#205de0; color:#fff; border:0; border-radius:8px; font-size:12px; font-weight:650; padding:9px 12px; }
+.compare-choice { display:inline-flex; align-items:center; gap:5px; margin-top:7px; border:1px solid #d7e4f4; color:#2056ad; background:transparent; border-radius:7px; font-size:11px; padding:5px 8px; }
+.compare-choice[aria-pressed=true] { background:#eaf2ff; border-color:#86afed; }
+.compare-dialog { width:min(760px,calc(100% - 24px)); max-height:calc(100% - 24px); padding:20px; border:1px solid #dce6f3; border-radius:16px; box-shadow:0 20px 60px #142e523b; color:#132c51; }
+.compare-dialog::backdrop { background:#142e5270; }
+.compare-dialog header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.compare-dialog h2 { margin:0; font-size:21px; }
+.compare-dialog h3 { margin:16px 0 6px; font-size:15px; }
+.compare-dialog p, .compare-dialog li { font-size:13px; line-height:1.65; }
+.compare-close { display:grid; place-items:center; background:#edf4ff; border:0; border-radius:8px; width:35px; height:35px; }
+.compare-options { margin:14px 0; display:flex; gap:9px 15px; flex-wrap:wrap; align-items:end; font-size:12px; }
+.compare-purpose { display:grid; gap:4px; flex:1 1 220px; }
+.compare-purpose input { border:1px solid #cad8ec; border-radius:7px; padding:8px; }
+.compare-check { display:flex; align-items:center; gap:5px; padding-block:7px; }
+.compare-dialog .ai-chat-comparison { --chat-line:#dce6f3; }
+.compare-web { padding:0 12px 4px; border-left:3px solid #4077d4; margin-top:12px; }
+.compare-web a { color:#1b51b2; text-decoration:underline; }
+@media(max-width:560px) { .compare-tray { left:8px; bottom:10px; max-width:calc(100vw - 166px); } .compare-picks span { max-width:105px; } }

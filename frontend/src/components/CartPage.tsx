@@ -38,8 +38,9 @@ const quantityValidationMessage = (item: CartItem, value: string) => {
   return '';
 };
 
-export function CartPage({ token, onCountChange, onContinueShopping, onOpenProduct }: {
+export function CartPage({ token, refreshKey, onCountChange, onContinueShopping, onOpenProduct }: {
   token: string;
+  refreshKey?: number;
   onCountChange: (count: number) => void;
   onContinueShopping: () => void;
   onOpenProduct: (productId: string, sku: string) => void;
@@ -91,7 +92,7 @@ export function CartPage({ token, onCountChange, onContinueShopping, onOpenProdu
       })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [token, retry, onCountChange]);
+  }, [token, retry, refreshKey, onCountChange]);
 
   const applyCart = (next: Cart) => {
     setCart(next);

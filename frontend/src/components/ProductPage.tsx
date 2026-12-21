@@ -46,9 +46,11 @@ export interface ProductPageProps {
   onCategory: (categoryName: string) => void;
   onAddToCart: (product: Product, quantity: number, buyNow: boolean, source?: HTMLElement) => Promise<void> | void;
   onViewed?: (product: Product) => void;
+  onCompare?: (product: Product) => void;
+  comparedSkus?: string[];
 }
 
-export function ProductPage({ productId, sku, onSkuChange, onOpenProduct, onBack, onCategory, onAddToCart, onViewed }: ProductPageProps) {
+export function ProductPage({ productId, sku, onSkuChange, onOpenProduct, onBack, onCategory, onAddToCart, onViewed, onCompare, comparedSkus = [] }: ProductPageProps) {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; status: number } | null>(null);
@@ -180,6 +182,9 @@ export function ProductPage({ productId, sku, onSkuChange, onOpenProduct, onBack
             <b title={v.variant_name}>{variantLabel(v)}{variantColor(v) && <em> · {variantColor(v)}</em>}</b><span>{money(v.selling_price_vnd)} · {v.stock > 0 ? 'Còn hàng' : 'Tạm hết hàng'}</span><small>SKU: {v.sku}</small>
           </button>)}</div>
         </fieldset>
+        {onCompare && p.selectedSku && <button type="button" className="compare-choice" aria-pressed={comparedSkus.includes(p.selectedSku)} onClick={() => onCompare(p)}>
+          <Icon name={comparedSkus.includes(p.selectedSku) ? 'check' : 'plus'} size={14} />So sánh phiên bản này
+        </button>}
 
         {colors.length > 0 && <div className="pdp-block"><div className="pdp-legend">2. Chọn màu sắc</div>
           <div className="pdp-colors">{colors.map(([name, v]) => <button type="button" key={name} className={v.sku === p.selectedSku ? 'is-selected' : ''} aria-pressed={v.sku === p.selectedSku} onClick={() => selectSku(v.sku)}><i/>{name}</button>)}</div>

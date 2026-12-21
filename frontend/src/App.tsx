@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { searchProducts, getCategories, getBrands, getTechnicalFilters, getPriceRange, getDataSource, specKeys, type SpecSelection, type SpecKey, type FacetGroup, type SearchParams, type Product, type Category } from './services/productApi';
 import { addCartItem, getCart } from './services/cartApi';
 import { ApiError } from './services/apiClient';
@@ -13,6 +13,9 @@ import { Icon } from './components/Icon';
 import { ProductArt } from './components/ProductArt';
 import { HomePage } from './components/HomePage';
 import { AccountMenu } from './components/account/AccountMenu';
+import { ChatWidget } from './components/chat/ChatWidget';
+import { ProductComparisonPanel, type CompareSelection } from './components/ProductComparisonPanel';
+import { getAuthToken, getCartToken, onSessionChange } from './services/session';
 import { clearRecentlyViewed, getRecentlyViewed, recordRecentlyViewed } from './utils/recentlyViewed';
 
 
@@ -28,14 +31,6 @@ const parseRoute = (): ProductRoute => {
   return match ? { productId: decodeURIComponent(match[1]), sku: match[2] ? decodeURIComponent(match[2]) : undefined } : null;
 };
 const routeHash = (id: string, sku?: string) => `#/san-pham/${encodeURIComponent(id)}${sku ? `?sku=${encodeURIComponent(sku)}` : ''}`;
-const getCartToken = () => {
-  const key = 'techstore-cart-token';
-  const existing = window.localStorage.getItem(key);
-  if (existing) return existing;
-  const token = window.crypto.randomUUID();
-  window.localStorage.setItem(key, token);
-  return token;
-};
 
 export default function App() {
   const [draft, setDraft] = useState('');
@@ -56,7 +51,10 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(() => window.location.hash === '#/gio-hang');
   const [catalogOpen, setCatalogOpen] = useState(() => window.location.hash === catalogHash);
   const [cartToken] = useState(getCartToken);
+  const authToken = useSyncExternalStore(onSessionChange, getAuthToken, () => null);
   const [cartCount, setCartCount] = useState(0);
+  const [cartRefresh, setCartRefresh] = useState(0);
+  const [comparison, setComparison] = useState<CompareSelection[]>([]);
   const [toast, setToast] = useState('');
   const [cartFlyer, setCartFlyer] = useState<CartFlyer | null>(null);
   const [scrolled, setScrolled] = useState(false);
@@ -165,6 +163,10 @@ export default function App() {
     }
   }, [route, cartOpen, searchNonce]);
   const showToast = useCallback((message: string) => { setToast(message); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3500); }, []);
+  const onChatCartChange = useCallback((count: number) => {
+    setCartCount(count);
+    setCartRefresh(value => value + 1);
+  }, []);
   const flyToCart = useCallback((source?: HTMLElement) => {
     const target = cartButtonRef.current;
     if (!source || !target) return;
@@ -188,9 +190,23 @@ export default function App() {
     if (message) { window.sessionStorage.removeItem('techstore-login-toast'); showToast(message); }
   }, [showToast]);
   useEffect(() => {
-    getCart(cartToken).then(cart => setCartCount(cart.itemCount))
-      .catch(error => showToast(error instanceof Error ? error.message : 'Không tải được số lượng giỏ hàng.'));
-  }, [cartToken, showToast]);
+    const controller = new AbortController();
+    setCartCount(0);
+    getCart(cartToken, controller.signal)
+      .then(cart => { if (!controller.signal.aborted) setCartCount(cart.itemCount); })
+      .catch(error => {
+        if (!controller.signal.aborted) showToast(error instanceof Error ? error.message : 'Không tải được số lượng giỏ hàng.');
+      });
+    return () => controller.abort();
+  }, [authToken, cartToken, showToast]);
+  const removeComparison = (sku: string) => setComparison(current => current.filter(item => item.sku !== sku));
+  const toggleComparison = (product: Product) => {
+    const sku = product.selectedSku;
+    if (!sku) return;
+    if (comparison.some(item => item.sku === sku)) removeComparison(sku);
+    else if (comparison.length < 2) setComparison([...comparison, { sku, label: product.variantName ?? product.name }]);
+    else showToast('Bỏ một phiên bản để chọn phiên bản khác.');
+  };
   const openDetail = (id: string, sku?: string) => {
     openedFromList.current = route === null || openedFromList.current;
     window.location.hash = routeHash(id, sku);
@@ -310,7 +326,7 @@ export default function App() {
         onRetryCategories={() => { setSource(''); setRetry(value => value + 1); }} onSelect={selectFromMenu}/>
     </div>
     <main className={`container ${cartOpen ? 'cart-main' : ''}`}>
-      {route ? <ProductPage productId={route.productId} sku={route.sku} onSkuChange={changeDetailSku} onOpenProduct={openDetail} onBack={closeDetail} onCategory={name => { exitToList(); reset(); changeCategory(name); search(''); }} onAddToCart={addToCart} onViewed={handleProductViewed}/> : cartOpen ? <CartPage token={cartToken} onCountChange={setCartCount} onContinueShopping={closeCart} onOpenProduct={openDetail}/> : !catalogOpen ?
+      {route ? <ProductPage productId={route.productId} sku={route.sku} onSkuChange={changeDetailSku} onOpenProduct={openDetail} onBack={closeDetail} onCategory={name => { exitToList(); reset(); changeCategory(name); search(''); }} onAddToCart={addToCart} onViewed={handleProductViewed} onCompare={toggleComparison} comparedSkus={comparison.map(item => item.sku)}/> : cartOpen ? <CartPage key={authToken ?? cartToken} token={cartToken} refreshKey={cartRefresh} onCountChange={setCartCount} onContinueShopping={closeCart} onOpenProduct={openDetail}/> : !catalogOpen ?
         <HomePage categories={categoryOptions} categorySource={source} priceCeiling={priceCeiling}
           recentlyViewed={recentlyViewed} onClearRecentlyViewed={handleClearRecentlyViewed}
           onBrowse={browseFromHome}
@@ -338,7 +354,7 @@ export default function App() {
           <div className="results-body"><div className="results-toolbar"><span className="desktop-result-label">{error ? 'Chưa tải được kết quả' : <>Tìm thấy <b>{total} phiên bản</b> phù hợp</>}</span><button className="mobile-filter-button" onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}><Icon name="filter" size={17}/>Bộ lọc {filterCount > 0 && `(${filterCount})`}</button><div className="toolbar-right"><label>Sắp xếp:<select aria-label="Sắp xếp sản phẩm" value={sort} onChange={e => { setSort(e.target.value); setPage(1); }}><option value="best_selling">Bán chạy (30 ngày)</option><option value="asc">Giá thấp đến cao</option><option value="desc">Giá cao đến thấp</option></select></label><div className="view-toggle"><button aria-label="Hiển thị dạng lưới" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><Icon name="grid" size={17}/></button><button aria-label="Hiển thị dạng danh sách" aria-pressed={view === 'list'} onClick={() => setView('list')}><Icon name="list" size={18}/></button></div></div></div>
             {filterCount > 0 && <div className="active-filters">{specKeys.flatMap(key => (specs[key] ?? []).map(value => <button key={`${key}-${value}`} onClick={() => toggleSpec(key, value)}>{facetGroups.find(g => g.key === key)?.label}: {facetGroups.find(g => g.key === key)?.options.find(o => o.value === value)?.label ?? value}<Icon name="close" size={12}/></button>))}{category !== 'Tất cả' && <button onClick={() => changeCategory('Tất cả')}>{category}<Icon name="close" size={12}/></button>}{brands.map(b => <button key={b} onClick={() => { setBrands(brands.filter(x => x !== b)); setPage(1); }}>{b}<Icon name="close" size={12}/></button>)}{priceFilterActive && <button onClick={() => changePrice(0, null)}>{priceLabel}<Icon name="close" size={12}/></button>}{inStock && <button onClick={() => { setInStock(false); setPage(1); }}>Còn hàng<Icon name="close" size={12}/></button>}</div>}
             <div aria-live="polite" className="sr-only">{error ? 'Chưa tải được kết quả tìm kiếm.' : `Có ${total} phiên bản phù hợp.`}</div>
-            {loading ? <div className="no-results" role="status"><span className="loading-spinner"/><p>Đang tìm sản phẩm...</p></div> : error ? <div className="no-results" role="alert"><Icon name="return" size={30}/><h3>Chưa tải được sản phẩm</h3><p>{error}</p><button className="primary-btn" onClick={() => setRetry(n => n + 1)}>Thử lại</button></div> : visible.length ? <div className={`product-results ${view === 'list' ? 'list-view' : ''}`}>{visible.map(p => <ProductCard key={`${p.id}:${p.selectedSku ?? p.id}`} product={p} onDetail={() => openDetail(p.id, p.variants[0]?.sku ?? p.selectedSku)} onAddToCart={source => addToCart(p, 1, false, source)}/>)}</div> : <div className="no-results"><div><Icon name="search" size={34}/></div><h3>Chưa tìm thấy sản phẩm phù hợp</h3><p>Thử từ khóa ngắn hơn hoặc bỏ bớt bộ lọc để có thêm lựa chọn.</p><button className="primary-btn" onClick={() => { reset(); search(''); }}>Xem tất cả sản phẩm<Icon name="arrow" size={16}/></button></div>}
+            {loading ? <div className="no-results" role="status"><span className="loading-spinner"/><p>Đang tìm sản phẩm...</p></div> : error ? <div className="no-results" role="alert"><Icon name="return" size={30}/><h3>Chưa tải được sản phẩm</h3><p>{error}</p><button className="primary-btn" onClick={() => setRetry(n => n + 1)}>Thử lại</button></div> : visible.length ? <div className={`product-results ${view === 'list' ? 'list-view' : ''}`}>{visible.map(p => <ProductCard key={`${p.id}:${p.selectedSku ?? p.id}`} product={p} onCompare={() => toggleComparison(p)} compared={comparison.some(item => item.sku === p.selectedSku)} onDetail={() => openDetail(p.id, p.variants[0]?.sku ?? p.selectedSku)} onAddToCart={source => addToCart(p, 1, false, source)}/>)}</div> : <div className="no-results"><div><Icon name="search" size={34}/></div><h3>Chưa tìm thấy sản phẩm phù hợp</h3><p>Thử từ khóa ngắn hơn hoặc bỏ bớt bộ lọc để có thêm lựa chọn.</p><button className="primary-btn" onClick={() => { reset(); search(''); }}>Xem tất cả sản phẩm<Icon name="arrow" size={16}/></button></div>}
             {!loading && !error && total > 0 && <div className="pagination"><span>Hiển thị {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, total)} trong {total} phiên bản</span><div><button disabled={currentPage === 1} aria-label="Trang trước" onClick={() => goToPage(currentPage - 1)}><Icon name="chevron" size={15} style={{ transform: 'rotate(180deg)' }}/></button>{Array.from(new Set([1, ...Array.from({ length: 3 }, (_, i) => currentPage - 1 + i).filter(n => n > 1 && n < pages), pages])).sort((a, b) => a - b).map((n, i, all) => <span className="page-entry" key={n}>{i > 0 && n - all[i - 1] > 1 && <span className="page-gap">…</span>}<button aria-label={`Trang ${n}`} aria-current={currentPage === n ? 'page' : undefined} onClick={() => goToPage(n)}>{n}</button></span>)}<button disabled={currentPage === pages} aria-label="Trang sau" onClick={() => goToPage(currentPage + 1)}><Icon name="chevron" size={15}/></button></div></div>}
           </div>
         </div>
@@ -356,5 +372,7 @@ export default function App() {
         '--fly-y': `${cartFlyer.dy}px`,
       } as CSSProperties}
       onAnimationEnd={() => setCartFlyer(null)}><Icon name="cart" size={18}/></span>}
+    <ProductComparisonPanel selection={comparison} onRemove={removeComparison} />
+    <ChatWidget cartToken={cartToken} onCartChange={onChatCartChange} />
   </div>;
 }

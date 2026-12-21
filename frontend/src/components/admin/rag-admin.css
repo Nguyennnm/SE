@@ -1,0 +1,18 @@
+.rag-admin { display:grid; gap:16px; }
+.rag-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:10px; }
+.rag-metrics article { padding:13px; }
+.rag-metrics h2 { margin:0 0 7px; color:#516784; font-size:12px; font-weight:650; }
+.rag-metrics strong { color:#15335e; font-size:25px; }
+.rag-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
+.rag-import { margin:0; padding:16px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; border-bottom:1px solid #dce6f3; }
+.rag-import label { display:grid; gap:4px; font-size:12px; font-weight:650; }
+.rag-import :is(input,select,textarea) { font:inherit; color:#203455; width:100%; padding:8px; border:1px solid #d3dfef; border-radius:7px; }
+.rag-import textarea { resize:vertical; }
+.rag-import button { justify-self:start; }
+.rag-full { grid-column:1/-1; }
+.rag-job { padding:13px 16px; color:#23436a; font-size:13px; }
+.rag-job p { margin:6px 0; }
+.rag-job dl { display:flex; flex-wrap:wrap; gap:9px 15px; }
+.rag-job dl div { display:flex; gap:5px; }
+.rag-job dd { font-weight:700; margin:0; }
+@media (max-width:560px) { .rag-import { grid-template-columns:1fr; } }

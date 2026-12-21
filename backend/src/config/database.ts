@@ -29,7 +29,7 @@ export const pool = new Pool({
     : false,
   max: 20,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
+  connectionTimeoutMillis: 10_000,
 });
 
 pool.on('error', (err) => {
@@ -37,8 +37,9 @@ pool.on('error', (err) => {
 });
 
 let dbConnected = false;
+let pendingConnectionCheck: Promise<boolean> | undefined;
 
-export async function checkDatabaseConnection(): Promise<boolean> {
+async function probeDatabaseConnection(): Promise<boolean> {
   try {
     await pool.query('SELECT 1');
     dbConnected = true;
@@ -49,6 +50,13 @@ export async function checkDatabaseConnection(): Promise<boolean> {
     console.warn(`[DB] PostgreSQL not reachable (${error.message}). ${env.ALLOW_MOCK_DATA ? 'Explicit mock mode enabled.' : 'Catalog requests will return 503.'}`);
     return false;
   }
+}
+
+export function checkDatabaseConnection(): Promise<boolean> {
+  pendingConnectionCheck ??= probeDatabaseConnection().finally(() => {
+    pendingConnectionCheck = undefined;
+  });
+  return pendingConnectionCheck;
 }
 
 export function isDatabaseConnected(): boolean {

@@ -9,6 +9,7 @@ import reportingRoutes from './modules/reporting/reporting.routes.js';
 import orderRoutes from './modules/order/order.routes.js';
 import promotionRoutes from './modules/promotions/promotion.routes.js';
 import inventoryRoutes from './modules/inventory/inventory.routes.js';
+import aiRoutes from './modules/ai-advisor/ai.routes.js';
 import { productController } from './modules/catalog/product.controller.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { isDatabaseConnected, checkDatabaseConnection } from './config/database.js';
@@ -51,6 +52,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/admin', usersRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/reports', reportingRoutes);
+app.use('/api/ai', aiRoutes);
 
 // Direct aliases to facilitate both Frontend and API testing conventions
 app.get('/api/search', (req, res, next) => productController.searchProducts(req, res, next));

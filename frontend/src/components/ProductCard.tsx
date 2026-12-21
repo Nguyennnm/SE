@@ -3,7 +3,7 @@ import type { Product } from '../services/productApi';
 import { Icon } from './Icon';
 import { ProductImage } from './ProductImage';
 
-export function ProductCard({ product: p, onDetail, onAddToCart }: { product: Product; onDetail: () => void; onAddToCart?: (source: HTMLElement) => Promise<void> }) {
+export function ProductCard({ product: p, onDetail, onAddToCart, onCompare, compared = false }: { product: Product; onDetail: () => void; onAddToCart?: (source: HTMLElement) => Promise<void>; onCompare?: () => void; compared?: boolean }) {
   const [adding, setAdding] = useState(false);
   const money = (n: number) => new Intl.NumberFormat('vi-VN').format(n) + '₫';
   const hasDiscount = p.originalPrice != null && p.price != null && p.originalPrice > p.price;
@@ -28,6 +28,9 @@ export function ProductCard({ product: p, onDetail, onAddToCart }: { product: Pr
         <strong>{p.price == null ? 'Chưa có giá' : money(p.price)}</strong>
         {hasDiscount && <del>{money(p.originalPrice!)}</del>}
       </div>
+      {p.selectedSku && onCompare && <button type="button" className="compare-choice" aria-pressed={compared} onClick={onCompare}>
+        <Icon name={compared ? 'check' : 'plus'} size={13} />So sánh
+      </button>}
       <div className="product-bottom"><span>{(p.variantCount ?? p.variants.length) > 1 ? `Xem ${p.variantCount ?? p.variants.length} phiên bản` : 'Xem chi tiết'}</span><button aria-label={`Xem chi tiết ${p.variantName ?? p.name}`} onClick={onDetail}><Icon name="arrow" size={17}/></button></div>
       {onAddToCart && <button type="button" className="home-add-cart" disabled={adding || !p.selectedSku || !p.stock || p.price == null}
         aria-label={`Thêm ${p.variantName ?? p.name} vào giỏ hàng`}
