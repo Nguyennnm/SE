@@ -10,7 +10,7 @@ export interface AdminFeature {
   path: string;
   label: string;
   title: string;
-  uc: string;
+  uc?: string;
   permissions: readonly string[];
   Content: ComponentType<AdminFeatureContext>;
 }

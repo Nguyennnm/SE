@@ -31,7 +31,7 @@ const sections: AdminFeature[] = [
   { path: 'khach-hang', label: 'Khách hàng', title: 'Hồ sơ khách hàng', uc: 'UC44–UC45', permissions: ['customers:read'], Content: CustomersSection },
   { path: 'tai-khoan', label: 'Tài khoản nhân viên', title: 'Quản lý tài khoản nhân viên', uc: 'UC08', permissions: ['users:manage'], Content: StaffSection },
   { path: 'vai-tro', label: 'Vai trò & quyền', title: 'Quản lý vai trò và quyền hạn', uc: 'UC07', permissions: ['roles:manage'], Content: RolesSection },
-  { path: 'kien-thuc-ai', label: 'Nguồn kiến thức AI', title: 'Quản lý nguồn kiến thức AI', uc: 'UC56', permissions: ['ai:manage'], Content: RagAdminSection },
+  { path: 'kien-thuc-ai', label: 'Nguồn kiến thức AI', title: 'Quản lý nguồn kiến thức AI', permissions: ['ai:manage'], Content: RagAdminSection },
   ...catalogFeatures,
   ...inventoryFeatures,
 ];
@@ -128,7 +128,7 @@ export function AdminPage({ hash }: { hash: string }) {
             {currentGroup && <><Icon name="chevron" size={13} /><span>{currentGroup.label}</span></>}
             {current && <><Icon name="chevron" size={13} /><strong>{current.label}</strong></>}
           </div>
-          {current && <span className="adm-uc">{current.uc}</span>}
+          {current?.uc && <span className="adm-uc">{current.uc}</span>}
         </header>
 
         <main className="adm-content">

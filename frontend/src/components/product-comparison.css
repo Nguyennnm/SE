@@ -15,8 +15,5 @@
 .compare-options { margin:14px 0; display:flex; gap:9px 15px; flex-wrap:wrap; align-items:end; font-size:12px; }
 .compare-purpose { display:grid; gap:4px; flex:1 1 220px; }
 .compare-purpose input { border:1px solid #cad8ec; border-radius:7px; padding:8px; }
-.compare-check { display:flex; align-items:center; gap:5px; padding-block:7px; }
 .compare-dialog .ai-chat-comparison { --chat-line:#dce6f3; }
-.compare-web { padding:0 12px 4px; border-left:3px solid #4077d4; margin-top:12px; }
-.compare-web a { color:#1b51b2; text-decoration:underline; }
 @media(max-width:560px) { .compare-tray { left:8px; bottom:10px; max-width:calc(100vw - 166px); } .compare-picks span { max-width:105px; } }

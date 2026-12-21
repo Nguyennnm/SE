@@ -3,7 +3,6 @@ import { compareCatalogProducts, type ProductComparison } from '../services/aiAp
 import { errorMessage } from '../services/apiClient';
 import { Icon } from './Icon';
 import { ComparisonTable } from './chat/ComparisonTable';
-import { ChatCitation } from './chat/ChatCitation';
 import { ChatMarkdown } from './chat/ChatMarkdown';
 import './product-comparison.css';
 
@@ -15,7 +14,6 @@ export function ProductComparisonPanel({ selection, onRemove }: {
 }) {
   const [open, setOpen] = useState(false);
   const [purpose, setPurpose] = useState('');
-  const [benchmarks, setBenchmarks] = useState(false);
   const [comparison, setComparison] = useState<ProductComparison | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -49,7 +47,7 @@ export function ProductComparisonPanel({ selection, onRemove }: {
     setComparison(null);
     try {
       const response = await compareCatalogProducts({
-        skus: selection.map(item => item.sku), purpose: purpose.trim() || undefined, benchmarks,
+        skus: selection.map(item => item.sku), purpose: purpose.trim() || undefined,
       }, controller.signal);
       if (!controller.signal.aborted) setComparison(response);
     } catch (err) {
@@ -90,7 +88,6 @@ export function ProductComparisonPanel({ selection, onRemove }: {
       </header>
       <form className="compare-options" onSubmit={submit}>
         <label className="compare-purpose">Nhu cầu <input maxLength={160} value={purpose} onChange={event => setPurpose(event.target.value)} placeholder="Ví dụ học AI, lập trình" /></label>
-        <label className="compare-check"><input type="checkbox" checked={benchmarks} onChange={event => setBenchmarks(event.target.checked)} /> Tra thêm benchmark</label>
         <button className="compare-primary" type="submit" disabled={busy}>Cập nhật so sánh</button>
       </form>
       {busy && <p role="status">Đang kiểm tra các phiên bản trong catalog…</p>}
@@ -99,14 +96,6 @@ export function ProductComparisonPanel({ selection, onRemove }: {
         <ComparisonTable products={comparison.products} />
         <h3>Kết luận tư vấn</h3>
         <ChatMarkdown text={comparison.analysis} />
-        {comparison.benchmarkUnavailable && <p>Chưa có nguồn benchmark phù hợp cho hai phiên bản.</p>}
-        {comparison.web.map((source, index) => <section className="compare-web" key={index}>
-          <h3>Nguồn kỹ thuật bên ngoài</h3>
-          <ChatMarkdown text={source.answer} />
-          <ul>{[...new Map(source.citations.map(citation => [citation.url, citation])).values()].map(citation =>
-            <li key={citation.url}><ChatCitation citation={{ ...citation, id: citation.url }} /></li>,
-          )}</ul>
-        </section>)}
       </>}
     </dialog>
   </>;
