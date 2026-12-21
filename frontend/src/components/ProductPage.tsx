@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getProduct, getSimilarProducts, selectProductVariant, type Product, type ProductVariant } from '../services/productApi';
+import { findProductBySku, getProduct, getSimilarProducts, selectProductVariant, type Product, type ProductVariant } from '../services/productApi';
 import { ApiError } from '../services/apiClient';
 import { buildDescriptionBlocks } from '../utils/productDescription';
 import { ProductImage } from './ProductImage';
@@ -63,20 +63,57 @@ export function ProductPage({ productId, sku, onSkuChange, onOpenProduct, onBack
   const initialSku = useRef(sku);
   initialSku.current = sku;
 
-  // Chỉ tải lại khi đổi sản phẩm; đổi SKU chỉ chọn lại trên dữ liệu đã có (không gọi API thêm).
+  // Chỉ tải lại khi đổi sản phẩm; nếu URL truyền ?sku= thuộc sản phẩm khác thì tự điều hướng sang đúng sản phẩm sở hữu SKU đó.
   useEffect(() => {
     const controller = new AbortController();
+    const requestedSku = initialSku.current?.trim();
+    let redirected = false;
     setLoading(true); setError(null); setProduct(null); setSimilar([]); setTab('description'); setExpanded(false);
     try { window.scrollTo({ top: 0 }); } catch { /* jsdom */ }
-    getProduct(productId, controller.signal, initialSku.current)
-      .then(p => { if (!controller.signal.aborted) setProduct(p); })
-      .catch(err => {
+
+    const redirectToOwner = (owner: { id: string; sku: string }) => {
+      redirected = true;
+      const nextHash = `#/san-pham/${encodeURIComponent(owner.id)}?sku=${encodeURIComponent(owner.sku)}`;
+      try { window.history.replaceState(null, '', nextHash); } catch { /* jsdom */ }
+      onOpenProduct(owner.id, owner.sku);
+    };
+
+    (async () => {
+      try {
+        const p = await getProduct(productId, controller.signal, requestedSku);
         if (controller.signal.aborted) return;
-        setError({ message: err instanceof Error ? err.message : 'Không tải được chi tiết sản phẩm.', status: err instanceof ApiError ? err.status : 0 });
-      })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+        const ownsRequestedSku = !requestedSku || p.variants.some(v => v.sku.toLowerCase() === requestedSku.toLowerCase());
+        if (!ownsRequestedSku) {
+          const owner = await findProductBySku(requestedSku, controller.signal).catch(() => null);
+          if (controller.signal.aborted) return;
+          if (owner && owner.id !== p.id) {
+            redirectToOwner(owner);
+            return;
+          }
+          if (p.selectedSku) onSkuChange(p.selectedSku);
+        }
+        setProduct(p);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        if (requestedSku) {
+          const owner = await findProductBySku(requestedSku, controller.signal).catch(() => null);
+          if (controller.signal.aborted) return;
+          if (owner && owner.id !== productId) {
+            redirectToOwner(owner);
+            return;
+          }
+        }
+        setError({
+          message: err instanceof Error ? err.message : 'Không tải được chi tiết sản phẩm.',
+          status: err instanceof ApiError ? err.status : 0,
+        });
+      } finally {
+        if (!controller.signal.aborted && !redirected) setLoading(false);
+      }
+    })();
+
     return () => controller.abort();
-  }, [productId, retry]);
+  }, [productId, retry]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!product) return;
@@ -92,10 +129,30 @@ export function ProductPage({ productId, sku, onSkuChange, onOpenProduct, onBack
 
   useEffect(() => { setImageIndex(0); setQuantity(1); }, [product?.selectedSku]);
 
-  // Đồng bộ khi SKU trên địa chỉ thay đổi (nút Back/Forward của trình duyệt) mà không tải lại sản phẩm.
+  // Đồng bộ khi SKU trên địa chỉ thay đổi (nút Back/Forward hoặc sửa URL); nếu SKU thuộc sản phẩm khác thì chuyển sang sản phẩm đó.
   useEffect(() => {
-    setProduct(current => current && sku && sku !== current.selectedSku && current.variants.some(v => v.sku === sku) ? selectProductVariant(current, sku) : current);
-  }, [sku]);
+    if (!product || !sku) return;
+    const trimmed = sku.trim();
+    if (!trimmed || trimmed.toLowerCase() === product.selectedSku?.toLowerCase()) return;
+    if (product.variants.some(v => v.sku.toLowerCase() === trimmed.toLowerCase())) {
+      setProduct(current => current ? selectProductVariant(current, trimmed) : current);
+      return;
+    }
+    const controller = new AbortController();
+    findProductBySku(trimmed, controller.signal)
+      .then(owner => {
+        if (controller.signal.aborted) return;
+        if (owner && owner.id !== product.id) {
+          const nextHash = `#/san-pham/${encodeURIComponent(owner.id)}?sku=${encodeURIComponent(owner.sku)}`;
+          try { window.history.replaceState(null, '', nextHash); } catch { /* jsdom */ }
+          onOpenProduct(owner.id, owner.sku);
+        } else if (product.selectedSku) {
+          onSkuChange(product.selectedSku);
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [sku, product?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectSku = (next: string) => {
     setProduct(current => current ? selectProductVariant(current, next) : current);
@@ -135,7 +192,15 @@ export function ProductPage({ productId, sku, onSkuChange, onOpenProduct, onBack
   const mainImage = images[imageIndex] ?? images[0];
   const stock = p.stock;
   const canBuy = stock > 0 && p.price != null;
-  const descriptionBlocks = buildDescriptionBlocks(p.description, images, p.variantName ?? p.name);
+  const descriptionBlocks = buildDescriptionBlocks(p.description, images, p.variantName ?? p.name, {
+    hasEditorialDescription: p.hasEditorialDescription,
+    brand: p.brand,
+    category: p.category,
+    warranty: p.warranty,
+    ramGb: p.ram,
+    storage: p.storage,
+    specs: p.specs,
+  });
   const specs = p.specs ?? {};
   const generalRows: [string, string][] = [['Thương hiệu', p.brand || MISSING], ['Bảo hành', p.warranty || MISSING],
     ...GENERAL_ROWS.map(([key, label]): [string, string] => [label, specText(specs, key) || MISSING])];

@@ -109,12 +109,39 @@ const sampleProducts = [
         short_description: 'Bản tóm tắt cấu hình tại Phong Vũ.',
         source_description_text: SAMPLE_RAW_DESC,
       },
+      {
+        id: 102,
+        sku: 'PV-100002',
+        variant_name: 'Laptop Asus Vivobook 14 32GB/1TB',
+        ram_gb: 32,
+        storage_gb: 1024,
+        selling_price_vnd: 22990000,
+        stock: 3,
+        specifications: { color: 'Xanh', cpu_chipset: 'Core 7 150U' },
+        short_description: 'Laptop Asus Vivobook 14 cấu hình 32GB/1TB tại Phong Vũ.',
+        source_description_text: null,
+      },
+      {
+        id: 103,
+        sku: 'PV-100003',
+        variant_name: 'Laptop Asus Vivobook 14 8GB/512GB',
+        ram_gb: 8,
+        storage_gb: 512,
+        selling_price_vnd: 15990000,
+        stock: 2,
+        specifications: { color: 'Đen', cpu_chipset: 'Core 5 120U' },
+        short_description: 'Bản 8GB.',
+        // Mô phỏng dữ liệu cào nhầm hãng khác để kiểm tra bộ lọc chống kế thừa sai thương hiệu
+        source_description_text: 'Chiếc laptop LG Gram Book 15U50U là mẫu máy văn phòng mỏng nhẹ.',
+      },
     ],
     // Cố tình xáo trộn display_order để kiểm tra frontend sắp đúng thứ tự 1 -> 2 -> 3
     images: [
       { variant_id: 101, image_url: 'https://img.test/v1-2.jpg', display_order: 2 },
       { variant_id: 101, image_url: 'https://img.test/v1-1.jpg', display_order: 1 },
       { variant_id: 101, image_url: 'https://img.test/v1-3.jpg', display_order: 3 },
+      { variant_id: 102, image_url: 'https://img.test/v1b-1.jpg', display_order: 1 },
+      { variant_id: 102, image_url: 'https://img.test/v1b-2.jpg', display_order: 2 },
     ],
   },
   {
@@ -191,7 +218,45 @@ try {
     shortBlocks.filter((b) => b.type === 'image').map((b) => b.src),
     ['https://img.test/v2-1.jpg', 'https://img.test/v2-2.jpg']
   );
-  console.log('PASS unit: description sanitization (no Phong Vu), broken-line merge, and ordered inline/gallery images.');
+
+  // Unit check cho Fix 3: sản phẩm chưa có bài viết biên tập -> dựng bài tổng quan từ thông số thật, không bịa trường thiếu
+  const structuredBlocks = buildDescriptionBlocks(
+    'Máy tính bảng Lenovo Idea Tab Pro Gen 2 tại Phong Vũ.',
+    ['https://img.test/t1.jpg', 'https://img.test/t2.jpg', 'https://img.test/t3.jpg'],
+    'Máy tính bảng Lenovo Idea Tab Pro Gen 2',
+    {
+      hasEditorialDescription: false,
+      brand: 'Lenovo',
+      warranty: '24 tháng',
+      ramGb: 12,
+      storage: '512GB',
+      specs: {
+        cpu_chipset: 'Qualcomm Snapdragon 8s Gen 4',
+        display: '13" LTPS, IPS',
+        resolution: '3.5K (3504 x 2190)',
+        battery: '10200mAh',
+        os: 'Android',
+      },
+    }
+  );
+  const structuredHeadings = structuredBlocks.filter((b) => b.type === 'heading').map((b) => b.text);
+  assert(structuredHeadings.includes('Tổng quan sản phẩm'), 'Có tiêu đề Tổng quan sản phẩm');
+  assert(structuredHeadings.includes('Hiệu năng & Bộ nhớ'), 'Có nhóm Hiệu năng & Bộ nhớ');
+  assert(structuredHeadings.includes('Màn hình & Hiển thị'), 'Có nhóm Màn hình & Hiển thị');
+  const structuredFeatures = structuredBlocks.filter((b) => b.type === 'feature');
+  assert(structuredFeatures.some((f) => f.label === 'Vi xử lý' && f.body.includes('Snapdragon 8s Gen 4')));
+  assert(structuredFeatures.some((f) => f.label === 'Bộ nhớ lưu trữ' && f.body === '512GB'));
+  assert(!structuredFeatures.some((f) => f.label === 'Card đồ họa'), 'Không bịa trường Card đồ họa khi dữ liệu không có');
+  assert.deepEqual(
+    structuredBlocks.filter((b) => b.type === 'image').map((b) => [b.order, b.src]),
+    [
+      [1, 'https://img.test/t1.jpg'],
+      [2, 'https://img.test/t2.jpg'],
+      [3, 'https://img.test/t3.jpg'],
+    ]
+  );
+  assert(!JSON.stringify(structuredBlocks).match(/phong\s*v[uũ]/i), 'Overview từ thông số không còn chữ Phong Vũ');
+  console.log('PASS unit: description sanitization (no Phong Vu), broken-line merge, structured spec overview, and ordered inline/gallery images.');
 
   // 2. Full App DOM checks (UC15 + Task A1 + Task A2)
   const searchCalls = [];
@@ -232,7 +297,9 @@ try {
       searchCalls.push({ q, category, page, ids: u.searchParams.get('ids') });
       const matched = sampleProducts.filter(
         (p) =>
-          (!q || p.name.toLowerCase().includes(q)) &&
+          (!q ||
+            p.name.toLowerCase().includes(q) ||
+            p.variants?.some((v) => v.sku.toLowerCase().includes(q))) &&
           (!category || p.category_code === category || p.category === category)
       );
       return jsonRes({
@@ -319,6 +386,53 @@ try {
   await act(async () => phoneNav.click());
   await until(() => !document.querySelector('.pdp') && searchCalls.at(-1).category === 'phone', 'Bấm danh mục khi đang ở trang chi tiết phải quay về danh sách theo danh mục');
   console.log('PASS UC15 navigation: initial catalog, pagination and category nav from detail page.');
+
+  // Fix 1 DOM check: SKU thiếu source_description_text kế thừa bài viết chuẩn cùng hãng của SKU anh em (bỏ qua bài cào nhầm hãng khác)
+  await act(async () => {
+    window.location.hash = '#/san-pham/1?sku=PV-100002';
+    window.dispatchEvent(new Event('hashchange'));
+  });
+  await until(
+    () => document.querySelector('.pdp .selected-config')?.textContent?.includes('PV-100002'),
+    'Mở đúng biến thể PV-100002'
+  );
+  const siblingDescText = document.querySelector('.pdp-description')?.textContent || '';
+  assert(siblingDescText.includes('32GB/1TB'), 'Hiển thị câu tóm tắt cấu hình riêng của SKU PV-100002');
+  assert(siblingDescText.includes('Hiệu suất tối ưu cho công việc'), 'Kế thừa đầy đủ bài đánh giá của dòng Asus Vivobook 14');
+  assert(!siblingDescText.includes('LG Gram Book'), 'Không kế thừa nhầm mô tả sai thương hiệu');
+  assert(!/phong\s*v[uũ]|phongvu/i.test(siblingDescText), 'Không còn chữ Phong Vũ trên SKU kế thừa');
+
+  // Fix 2 DOM check: URL lệch cặp id - sku (#/san-pham/1?sku=PV-200001) tự điều hướng sang đúng sản phẩm sở hữu SKU (#/san-pham/2?sku=PV-200001)
+  await act(async () => {
+    window.location.hash = '#/san-pham/1?sku=PV-200001';
+    window.dispatchEvent(new Event('hashchange'));
+  });
+  await until(
+    () =>
+      window.location.hash === '#/san-pham/2?sku=PV-200001' &&
+      document.querySelector('.pdp-info h1')?.textContent?.includes('iPhone 16 Pro 256GB Titan'),
+    'URL lệch id và sku phải tự chuyển sang đúng sản phẩm sở hữu SKU đó'
+  );
+
+  // Fix 3 DOM check: Sản phẩm chưa có source_description_text ở mọi SKU (#/san-pham/2) hiển thị bài tổng quan cấu hình có cấu trúc
+  const fallbackDesc = document.querySelector('.pdp-description');
+  assert(fallbackDesc, 'Có khung mô tả chi tiết cho sản phẩm chưa có bài biên tập');
+  assert(fallbackDesc.textContent.includes('Tổng quan sản phẩm'), 'Có tiêu đề Tổng quan sản phẩm');
+  assert(fallbackDesc.textContent.includes('Hiệu năng & Bộ nhớ'), 'Có mục Hiệu năng & Bộ nhớ');
+  assert(fallbackDesc.textContent.includes('256GB') && fallbackDesc.textContent.includes('Titan'), 'Hiển thị đúng thông số thật của sản phẩm');
+  assert.equal(fallbackDesc.querySelectorAll('figure.pdp-desc-figure').length, 2, 'Hiển thị đủ ảnh gallery theo thứ tự');
+  assert(!/phong\s*v[uũ]|phongvu/i.test(fallbackDesc.textContent || ''), 'Không còn chữ Phong Vũ');
+
+  // Fix 2b DOM check: SKU không tồn tại trong toàn bộ catalog thì đồng bộ lại URL theo SKU hợp lệ của sản phẩm đang mở
+  await act(async () => {
+    window.location.hash = '#/san-pham/2?sku=PV-999999';
+    window.dispatchEvent(new Event('hashchange'));
+  });
+  await until(
+    () => window.location.hash === '#/san-pham/2?sku=PV-200001',
+    'SKU không tồn tại phải đồng bộ lại URL về SKU hợp lệ của sản phẩm'
+  );
+  console.log('PASS UC16 fixes: sibling description fallback, mismatched id/sku redirect, and structured spec overview.');
 } finally {
   await act(async () => root.unmount());
   globalThis.fetch = originalFetch;
