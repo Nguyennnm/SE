@@ -7,7 +7,7 @@ import { extractIntent, mergeConstraints, type ConstraintState, type Intent } fr
 import type { EvidenceResponse, ProductCard } from './chat.response.js';
 import { cartIntents, runCartTool } from './cart.tools.js';
 import { runCatalogTool, runComparisonTool } from './catalog.tools.js';
-import { catalogPriceBounds } from './catalog.constraints.js';
+import { catalogPriceBounds, loadCatalogCategories, resolveCategoryCode } from './catalog.constraints.js';
 import { formatPolicyExcerpt, isPolicyOnlyQuestion, loadPolicy, missingPolicyAnswer } from './chat.evidence.js';
 import { asksToClarifyPrivacy, privacyReply, privacySafeUserText, privateRequestPlaceholder, redactChatIdentifiers } from './chat.privacy.js';
 import { quotesCurrentMessage, resolveProductReference, type ConversationProduct } from './conversation-products.js';
@@ -90,10 +90,11 @@ export async function handleChat(message: string, owner: CartOwner, conversation
     await saveTurn(conversation, owner, text, response, isNew);
     return response;
   }
+  const catalogCategories = await loadCatalogCategories();
   const savedConstraints = conversation.state.constraints;
   const constraintsForChat = savedConstraints && {
     ...savedConstraints,
-    category: savedConstraints.category && redactChatIdentifiers(savedConstraints.category),
+    category: savedConstraints.category && resolveCategoryCode(savedConstraints.category, catalogCategories),
     purpose: savedConstraints.purpose && redactChatIdentifiers(savedConstraints.purpose),
     gpu: savedConstraints.gpu && redactChatIdentifiers(savedConstraints.gpu),
     brands: savedConstraints.brands.map(redactChatIdentifiers),
@@ -108,7 +109,7 @@ export async function handleChat(message: string, owner: CartOwner, conversation
     return row ? [{ sku: row.sku, modelName: row.model_name, variantName: row.variant_name, priceVnd: row.selling_price_vnd }] : [];
   });
   const recentProducts = catalogContext(knownSkus);
-  const draftIntent = await extractIntent(text, {
+  const { intent: draftIntent, categoryNeedsClarification } = await extractIntent(text, {
     constraints: constraintsForChat,
     verifiedSkus: knownSkus,
     lastShownSkus,
@@ -119,7 +120,7 @@ export async function handleChat(message: string, owner: CartOwner, conversation
     recentMessages: conversation.messages.map(({ role, content }) => ({
       role, content: role === 'user' ? privacySafeUserText(content) : redactChatIdentifiers(content),
     })),
-  });
+  }, catalogCategories);
   const relativePrice = draftIntent.intent === 'recommendation' ? draftIntent.priceComparison : null;
   const intent: Intent = relativePrice
     ? { ...draftIntent, referencedSkus: [], referencedModels: [] }
@@ -136,6 +137,18 @@ export async function handleChat(message: string, owner: CartOwner, conversation
     };
   } else {
     const statedConstraints = mergeConstraints(constraintsForChat, intent);
+    const missingSavedCategory = intent.intent === 'recommendation' && intent.usePreviousContext && !intent.startsNewSearch
+      && intent.category === null && savedConstraints?.category && !constraintsForChat?.category
+      && !intent.clearConstraints.includes('category');
+    if (categoryNeedsClarification || missingSavedCategory) {
+      conversation.state.constraints = { ...statedConstraints, category: null };
+      const names = catalogCategories.map(({ name }) => name).join(', ');
+      response.answer = names
+        ? `Bạn muốn tìm loại sản phẩm nào trong các danh mục của cửa hàng (${names})?`
+        : 'Bạn có thể cho mình biết loại sản phẩm hoặc tên mẫu bạn muốn tìm không?';
+      await saveTurn(conversation, owner, text, response, isNew);
+      return response;
+    }
     let constraints = statedConstraints;
     let priceReference: string | undefined;
     if (relativePrice) {

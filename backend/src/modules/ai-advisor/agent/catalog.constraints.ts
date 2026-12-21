@@ -13,6 +13,38 @@ export function catalogText(value: string): string {
   return normalize(value.replace(/đ/gi, 'd')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
+export interface CatalogCategory {
+  code: string;
+  name: string;
+}
+
+export async function loadCatalogCategories(): Promise<CatalogCategory[]> {
+  const { rows } = await query<CatalogCategory>(`
+    SELECT code, name FROM public.categories WHERE is_active ORDER BY id
+  `);
+  return rows;
+}
+
+export function resolveCategoryCode(value: string, categories: readonly CatalogCategory[]): string | null {
+  const text = catalogText(value);
+  if (!text) return null;
+  const exactCode = categories.find(({ code }) => catalogText(code) === text);
+  if (exactCode) return exactCode.code;
+
+  const alias = categoryAliases.get(text);
+  const exactNames = categories.filter(({ code, name }) => catalogText(name) === text || code === alias);
+  if (exactNames.length === 1) return exactNames[0].code;
+  if (exactNames.length > 1) return null;
+
+  // Accept a descriptive category only when it contains one unambiguous catalog category.
+  const phrase = ` ${text} `;
+  const contains = (term: string) => Boolean(term) && phrase.includes(` ${term} `);
+  const matching = categories.filter(({ code, name }) =>
+    contains(catalogText(code)) || contains(catalogText(name))
+    || [...categoryAliases].some(([term, target]) => target === code && contains(term)));
+  return matching.length === 1 ? matching[0].code : null;
+}
+
 interface CatalogVariant {
   variant_id: number;
   sku: string;
@@ -111,11 +143,9 @@ export async function resolveCatalog(
     || modelTerms.some(term => !matchingReferences.some(row => matchesModel(row, term)));
   const unresolvedReference = missingSku || missingModel;
 
-  const rawCategory = catalogText(constraints.category ?? '');
-  const category = categoryAliases.get(rawCategory) ?? rawCategory;
   const brands = new Set(constraints.brands.map(catalogText));
   const candidates = (withReference ? matchingReferences : rows).filter(row => (
-    (!rawCategory || row.category_code === category || catalogText(row.category_name) === category)
+    (!constraints.category || row.category_code === constraints.category)
     && (!brands.size || brands.has(catalogText(row.brand)))
     && (!constraints.gpu || constraints.gpuMode === 'preferred' || matchesGpu(row.gpu, constraints.gpu))
   ));
