@@ -49,20 +49,54 @@ export function Stat({ label, value, sub, id }: { label: string; value: ReactNod
   return <div className="adm-stat" id={id}><span>{label}</span><b>{value}</b>{sub && <small>{sub}</small>}</div>;
 }
 
-/** Biểu đồ cột đơn giản bằng SVG (không cần thư viện). */
-export function BarChart({ data, format }: { data: { label: string; value: number }[]; format: (n: number) => string }) {
-  const max = Math.max(1, ...data.map(d => d.value));
-  const width = 720, height = 180, gap = 2;
-  const bar = data.length ? (width - gap * data.length) / data.length : 0;
-  return <svg className="adm-chart" viewBox={`0 0 ${width} ${height + 22}`} role="img" aria-label="Biểu đồ doanh thu theo ngày">
+/** Chọn đơn vị hiển thị trục Y theo giá trị lớn nhất (đồng → nghìn/triệu/tỷ đồng). */
+function chartUnit(max: number): { div: number; name: string } {
+  if (max >= 1e9) return { div: 1e9, name: 'tỷ đồng' };
+  if (max >= 1e6) return { div: 1e6, name: 'triệu đồng' };
+  if (max >= 1e3) return { div: 1e3, name: 'nghìn đồng' };
+  return { div: 1, name: 'đồng' };
+}
+
+/** Bước chia trục "đẹp" (1, 2, 2.5, 5 × 10^n) để có khoảng 4–5 vạch. */
+function niceStep(max: number, ticks = 4): number {
+  const raw = max / ticks;
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const n = raw / pow;
+  return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * pow;
+}
+
+/** Biểu đồ cột bằng SVG (không cần thư viện): có trục Y chia vạch, đường lưới, đơn vị và nhãn ngày ở trục X. */
+export function BarChart({ data, format, ariaLabel = 'Biểu đồ doanh thu theo ngày' }: {
+  data: { label: string; value: number }[]; format: (n: number) => string; ariaLabel?: string;
+}) {
+  const unit = chartUnit(Math.max(0, ...data.map(d => d.value)));
+  const maxScaled = Math.max(...data.map(d => d.value / unit.div), 0) || 1;
+  const step = niceStep(maxScaled);
+  const top = Math.ceil(maxScaled / step) * step;
+  const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => +(i * step).toFixed(6));
+  const left = 56, right = 8, topPad = 22, height = 180, width = 760;
+  const plotW = width - left - right, gap = 2;
+  const bar = data.length ? (plotW - gap * data.length) / data.length : 0;
+  const y = (v: number) => topPad + height - (v / top) * height;
+  const tickText = (v: number) => v.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+  return <svg className="adm-chart" viewBox={`0 0 ${width} ${topPad + height + 40}`} role="img" aria-label={`${ariaLabel} (đơn vị: ${unit.name})`}>
+    <text className="adm-chart-unit" x={4} y={12}>Doanh thu ({unit.name})</text>
+    {ticks.map(t => <g key={t}>
+      <line className="adm-chart-grid" x1={left} x2={width - right} y1={y(t)} y2={y(t)}/>
+      <text x={left - 8} y={y(t) + 3} textAnchor="end">{tickText(t)}</text>
+    </g>)}
+    <line className="adm-chart-axis" x1={left} x2={left} y1={topPad} y2={topPad + height}/>
+    <line className="adm-chart-axis" x1={left} x2={width - right} y1={topPad + height} y2={topPad + height}/>
     {data.map((d, i) => {
-      const h = Math.round((d.value / max) * height);
+      const x = left + i * (bar + gap) + gap / 2;
+      const h = (d.value / unit.div / top) * height;
       return <g key={d.label}>
-        <rect x={i * (bar + gap)} y={height - h} width={bar} height={h} rx="2"><title>{`${d.label}: ${format(d.value)}`}</title></rect>
+        <rect x={x} y={topPad + height - h} width={bar} height={h} rx="2"><title>{`${d.label.split('-').reverse().join('/')}: ${format(d.value)}`}</title></rect>
         {(i === 0 || i === data.length - 1 || i % Math.ceil(data.length / 6) === 0) &&
-          <text x={i * (bar + gap) + bar / 2} y={height + 16} textAnchor="middle">{d.label.slice(5).split('-').reverse().join('/')}</text>}
+          <text x={x + bar / 2} y={topPad + height + 15} textAnchor="middle">{d.label.slice(5).split('-').reverse().join('/')}</text>}
       </g>;
     })}
+    <text className="adm-chart-unit" x={left + plotW / 2} y={topPad + height + 34} textAnchor="middle">Ngày</text>
   </svg>;
 }
 

@@ -120,6 +120,9 @@
 .adm-chart rect{fill:var(--blue);opacity:.85}
 .adm-chart rect:hover{opacity:1}
 .adm-chart text{font-size:10px;fill:var(--muted)}
+.adm-chart .adm-chart-unit{font-size:11px;font-weight:600;fill:var(--ink, #33445c)}
+.adm-chart .adm-chart-grid{stroke:#e3e9f2;stroke-width:1}
+.adm-chart .adm-chart-axis{stroke:#9aabc2;stroke-width:1}
 .adm-hbars{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .adm-hbars li,.adm-hbars button{display:grid;grid-template-columns:110px 1fr 40px;align-items:center;gap:10px;font-size:13px}
 .adm-hbars-click li{display:block}
@@ -153,7 +156,7 @@
 .adm-confirm h3{margin:0 0 8px}
 .adm-confirm p{margin:0 0 8px;font-size:13px}
 @media(max-width:900px){.adm-layout{grid-template-columns:1fr;padding:16px}.adm-nav{position:static;flex-direction:row;flex-wrap:wrap}.adm-grid-2,.adm-grid-list,.adm-form-grid{grid-template-columns:1fr}.adm-user{display:none}}
-.adm-chart{max-height:240px}
+.adm-chart{max-height:280px}
 .adm-table td:first-child{white-space:nowrap}
 
 .acc-main-wide{align-items:flex-start}
