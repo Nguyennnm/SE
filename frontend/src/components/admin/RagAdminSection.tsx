@@ -99,7 +99,7 @@ export function RagAdminSection() {
         ['SKU hoạt động', number.format(stats.activeSku)], ['Đã lập chỉ mục', number.format(stats.indexed)],
         ['Cần cập nhật', number.format(stats.stale)], ['Lỗi', number.format(stats.failed)],
         ['Chưa lập chỉ mục', number.format(stats.missing)], ['Độ phủ', percent.format(stats.coverage)],
-      ]).map(([label, value]) => <article key={label} className="adm-panel"><h2>{label}</h2><strong>{value}</strong></article>)}
+      ]).map(([label, value]) => <article key={label} className="adm-panel"><h2 className="no-pad">{label}</h2><strong>{value}</strong></article>)}
     </section>}
     <section className="adm-panel">
       <div className="adm-panel-head">

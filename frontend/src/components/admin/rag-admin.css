@@ -1,6 +1,6 @@
 .rag-admin { display:grid; gap:16px; }
 .rag-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:10px; }
-.rag-metrics article { padding:13px; }
+.adm-workspace .rag-metrics article { padding:13px; }
 .rag-metrics h2 { margin:0 0 7px; color:#516784; font-size:12px; font-weight:650; }
 .rag-metrics strong { color:#15335e; font-size:25px; }
 .rag-actions { display:flex; align-items:center; flex-wrap:wrap; gap:7px; }
