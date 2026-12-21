@@ -70,11 +70,29 @@ export class InventoryAlertsService {
     requireDatabase();
     return inTransaction(async client => {
       await reconcileAlerts(client);
-      const where: string[] = [`a.status IN ('open', 'processed')`];
-      const params: unknown[] = [];
+      const baseWhere: string[] = [`a.status IN ('open', 'processed')`];
+      const baseParams: unknown[] = [];
       if (filters.q) {
-        params.push(`%${filters.q.toLowerCase()}%`);
-        where.push(`(lower(v.sku) LIKE $1 OR lower(v.variant_name) LIKE $1 OR lower(p.model_name) LIKE $1)`);
+        baseParams.push(`%${filters.q.toLowerCase()}%`);
+        baseWhere.push(`(lower(v.sku) LIKE $1 OR lower(v.variant_name) LIKE $1 OR lower(p.model_name) LIKE $1)`);
+      }
+      const summaryCondition = `WHERE ${baseWhere.join(' AND ')}`;
+      const summaryQuery = await client.query<{ open_count: number; processed_count: number; out_of_stock_count: number }>(
+        `SELECT COUNT(*) FILTER (WHERE a.status = 'open')::int AS open_count,
+                COUNT(*) FILTER (WHERE a.status = 'processed')::int AS processed_count,
+                COUNT(*) FILTER (WHERE a.status = 'open' AND i.id IS NOT NULL AND GREATEST(COALESCE(i.quantity_on_hand, 0) - COALESCE(i.quantity_reserved, 0), 0) = 0)::int AS out_of_stock_count
+         FROM inventory_alerts a
+         JOIN product_variants v ON v.id = a.variant_id
+         JOIN products p ON p.id = v.product_id
+         LEFT JOIN inventory_items i ON i.variant_id = v.id
+         ${summaryCondition}`,
+        baseParams
+      );
+      const where = [...baseWhere];
+      const params = [...baseParams];
+      if (filters.status) {
+        params.push(filters.status);
+        where.push(`a.status = $${params.length}`);
       }
       const condition = `WHERE ${where.join(' AND ')}`;
       const count = await client.query<{ total: number }>(
@@ -152,6 +170,11 @@ export class InventoryAlertsService {
           pageSize: filters.pageSize,
           total: Number(count.rows[0].total),
           totalPages: Math.max(1, Math.ceil(Number(count.rows[0].total) / filters.pageSize)),
+        },
+        summary: {
+          openCount: Number(summaryQuery.rows[0]?.open_count ?? 0),
+          processedCount: Number(summaryQuery.rows[0]?.processed_count ?? 0),
+          outOfStockCount: Number(summaryQuery.rows[0]?.out_of_stock_count ?? 0),
         },
         untrackedCount: Number(untracked.rows[0].total),
         snapshotAt: new Date().toISOString(),

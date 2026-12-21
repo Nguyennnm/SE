@@ -36,8 +36,11 @@ export class InventoryService {
     }
     if (filters.type) where.push(`m.movement_type = ${bind(filters.type)}`);
     const condition = where.length ? `WHERE ${where.join(' AND ')}` : '';
-    const countResult = await pool.query<{ total: number }>(
-      `SELECT COUNT(*)::int AS total
+    const countResult = await pool.query<{ total: number; total_in: number; total_out: number; unique_skus: number }>(
+      `SELECT COUNT(*)::int AS total,
+              COALESCE(SUM(CASE WHEN m.quantity_on_hand_delta > 0 THEN m.quantity_on_hand_delta ELSE 0 END), 0)::int AS total_in,
+              COALESCE(SUM(CASE WHEN m.quantity_on_hand_delta < 0 THEN ABS(m.quantity_on_hand_delta) ELSE 0 END), 0)::int AS total_out,
+              COUNT(DISTINCT m.variant_id)::int AS unique_skus
        FROM inventory_movements m
        JOIN product_variants v ON v.id = m.variant_id
        JOIN products p ON p.id = v.product_id
@@ -68,7 +71,8 @@ export class InventoryService {
        LIMIT ${limit} OFFSET ${offsetParam}`,
       params
     );
-    const total = Number(countResult.rows[0].total);
+    const stats = countResult.rows[0];
+    const total = Number(stats.total);
     return {
       movements: result.rows.map(row => ({
         id: row.id,
@@ -86,6 +90,11 @@ export class InventoryService {
         changedBy: row.changed_by_name,
         createdAt: new Date(row.created_at).toISOString(),
       })),
+      summary: {
+        totalIn: Number(stats.total_in ?? 0),
+        totalOut: Number(stats.total_out ?? 0),
+        uniqueSkus: Number(stats.unique_skus ?? 0),
+      },
       pagination: {
         page: filters.page,
         pageSize: filters.pageSize,

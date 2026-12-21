@@ -17,6 +17,7 @@ import {
   checkout,
   getSandboxPaymentStatus,
   startSandboxPayment,
+  startVnpayPayment,
   submitSandboxPayment,
   type CheckoutOrder,
   type SandboxPaymentStart,
@@ -52,6 +53,7 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
   const [couponError, setCouponError] = useState('');
   const [couponDraft, setCouponDraft] = useState('');
   const [quantityDrafts, setQuantityDrafts] = useState<Record<string, string>>({});
+  const [selectedSkus, setSelectedSkus] = useState<string[] | null>(null);
   const [checkoutNotice, setCheckoutNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -67,7 +69,7 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
     fullName: sessionUser?.fullName ?? '',
     phone: sessionUser?.phone ?? '',
     address: sessionUser?.address ?? '',
-    paymentMethod: 'cod' as 'cod' | 'sandbox',
+    paymentMethod: 'cod' as 'cod' | 'vnpay',
   });
 
   useEffect(() => {
@@ -168,7 +170,29 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
 
   const clearCoupon = () => mutate(() => removeCartCoupon(token));
 
+  const selectedItems = selectedSkus === null
+    ? cart.items
+    : cart.items.filter(item => selectedSkus.includes(item.sku));
+  const allItemsSelected = cart.items.length > 0 && selectedItems.length === cart.items.length;
+  const selectedSubtotal = selectedItems.reduce((sum, item) => sum + (item.unitPrice ?? 0) * item.quantity, 0);
+  const selectedDiscount = allItemsSelected ? cart.discount : 0;
+  const selectedTotal = Math.max(0, selectedSubtotal - selectedDiscount);
+  const selectedQuantity = selectedItems.reduce((count, item) => count + item.quantity, 0);
+
+  const toggleItemSelection = (sku: string, checked: boolean) => {
+    setSelectedSkus(current => {
+      const selected = new Set(current ?? cart.items.map(item => item.sku));
+      if (checked) selected.add(sku);
+      else selected.delete(sku);
+      return selected.size === cart.items.length ? null : [...selected];
+    });
+  };
+
   const openCheckout = () => {
+    if (!selectedItems.length) {
+      setCheckoutNotice('Vui lòng chọn ít nhất một sản phẩm để thanh toán.');
+      return;
+    }
     if (!sessionUser) {
       sessionStorage.setItem('techstore-login-return', '#/gio-hang');
       window.location.hash = '#/dang-nhap';
@@ -193,7 +217,7 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
         address: delivery.address,
         paymentMethod: delivery.paymentMethod,
         couponCode: cart.couponCode,
-        confirmedItems: cart.items.map(item => ({
+        confirmedItems: selectedItems.map(item => ({
           sku: item.sku,
           quantity: item.quantity,
           unitPrice: item.unitPrice ?? 0,
@@ -201,6 +225,7 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
       });
       setCheckoutResult(result.order);
       setCheckoutOpen(false);
+      setSelectedSkus(null);
       const emptyCart = await getCart(token);
       applyCart(emptyCart);
     } catch (err) {
@@ -221,6 +246,19 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
     } catch (err) {
       setPaymentError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Không thể mở cổng Sandbox.');
     } finally {
+      setBusy(false);
+    }
+  };
+
+  const startVnpay = async () => {
+    if (!checkoutResult) return;
+    setBusy(true);
+    setPaymentError('');
+    try {
+      const start = await startVnpayPayment(checkoutResult.orderCode);
+      window.location.assign(start.paymentUrl);
+    } catch (err) {
+      setPaymentError(err instanceof ApiError ? err.message : err instanceof Error ? err.message : 'Không thể mở VNPay Sandbox.');
       setBusy(false);
     }
   };
@@ -246,11 +284,12 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
   };
 
   const changedItems = cart.items.filter(item => item.priceChanged || item.quantity > item.availableStock);
-  const invalidQuantity = cart.items.some(item => {
+  const invalidQuantity = selectedItems.some(item => {
     const value = quantityDrafts[item.sku];
     return value !== undefined && Boolean(quantityValidationMessage(item, value));
   });
-  const checkoutBlocked = busy || invalidQuantity || cart.items.some(item => !item.isAvailable || item.priceChanged);
+  const checkoutBlocked = busy || !selectedItems.length || invalidQuantity
+    || selectedItems.some(item => !item.isAvailable || item.priceChanged);
 
   return <section className="cart-page" aria-labelledby="cart-title">
     <div className="cart-breadcrumb"><button onClick={onContinueShopping}>Trang chủ</button><span>/</span><b>Giỏ hàng</b></div>
@@ -285,6 +324,14 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
       </div> : <>
         <div className="cart-layout">
           <section className="cart-table" aria-label="Sản phẩm trong giỏ">
+            <div className="cart-selection-bar">
+              <label>
+                <input type="checkbox" checked={allItemsSelected} disabled={busy}
+                  onChange={event => setSelectedSkus(event.target.checked ? null : [])}/>
+                Chọn tất cả
+              </label>
+              <span>Đã chọn {selectedItems.length}/{cart.items.length} sản phẩm</span>
+            </div>
             <div className="cart-table-head"><span>SẢN PHẨM</span><span>ĐƠN GIÁ</span><span>SỐ LƯỢNG</span><span>THÀNH TIỀN</span></div>
             {cart.items.map(item => {
               const quantity = quantityDrafts[item.sku] ?? String(item.quantity);
@@ -293,14 +340,17 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
               const kind = item.categoryCode === 'phone' ? 'phone' : item.categoryCode === 'tablet' ? 'tablet' : 'laptop';
               return <article className={`cart-row ${!item.isAvailable ? 'cart-row-warning' : ''}`} key={item.sku}>
                 <div className="cart-product">
+                  <input className="cart-item-select" type="checkbox" aria-label={`Chọn ${item.name} để thanh toán`}
+                    checked={selectedSkus === null || selectedSkus.includes(item.sku)} disabled={busy}
+                    onChange={event => toggleItemSelection(item.sku, event.target.checked)}/>
                   <button type="button" className="cart-item-image" aria-label={`Xem chi tiết ${item.name}`} onClick={() => onOpenProduct(item.productId, item.sku)}>
                     <ProductImage color="#4879bd" kind={kind} name={item.name} src={item.imageUrl ?? undefined}/>
                   </button>
                   <div className="cart-product-info">
                     <button type="button" className="cart-item-link" onClick={() => onOpenProduct(item.productId, item.sku)}>{item.name}</button>
-                    <p>Cấu hình: {[item.ramGb ? `RAM ${item.ramGb}GB` : '', item.storageGb ? `Bộ nhớ ${item.storageGb}GB` : ''].filter(Boolean).join(' · ') || item.category}</p>
-                    {item.color && <p>Màu: {item.color}</p>}
-                    <small>SKU: {item.sku}</small>
+                    {/* UC19: hiển thị cấu hình, màu và SKU để phân biệt các biến thể cùng mẫu */}
+                    <p className="cart-item-meta">{[item.ramGb ? `RAM ${item.ramGb}GB` : '', item.storageGb ? `Bộ nhớ ${item.storageGb}GB` : '', item.color ? `Màu ${item.color}` : ''].filter(Boolean).join(' · ') || item.category}</p>
+                    <small className="cart-item-sku">SKU: {item.sku}</small>
                   </div>
                 </div>
                 <div className={`cart-unit-price ${item.priceChanged ? 'has-change' : ''}`}>
@@ -329,7 +379,7 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
 
           <aside className="cart-summary">
             <h2>Tóm tắt đơn hàng</h2>
-            <div className="cart-summary-row"><span>Tạm tính ({cart.itemCount} sản phẩm)</span><b>{money(cart.subtotal)}</b></div>
+            <div className="cart-summary-row"><span>Tạm tính ({selectedQuantity} sản phẩm)</span><b>{money(selectedSubtotal)}</b></div>
             <div className="cart-summary-row"><span>Phí giao hàng</span><b className="cart-free-shipping">Miễn phí</b></div>
             <div className="cart-coupon">
               <label htmlFor="cart-coupon">Mã giảm giá</label>
@@ -339,11 +389,14 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
               </div>
               {couponError && <p className="cart-coupon-error" role="alert">{couponError}</p>}
               {cart.couponError && !couponError && <p className="cart-coupon-error" role="alert">{cart.couponError}</p>}
-              {cart.couponCode && cart.discount > 0 && <p className="cart-coupon-success">✓ Đã áp dụng mã {cart.couponCode} – giảm {money(cart.discount)}</p>}
+              {cart.couponCode && cart.discount > 0 && <p className="cart-coupon-success">{allItemsSelected
+                ? `✓ Đã áp dụng mã ${cart.couponCode} – giảm ${money(cart.discount)}`
+                : `✓ Đã lưu mã ${cart.couponCode}; ưu đãi sẽ được tính theo sản phẩm đã chọn`}</p>}
               <a className="cart-promotion-link" href="#/khuyen-mai">Xem các chương trình khuyến mãi đang áp dụng</a>
             </div>
-            {cart.discount > 0 && <div className="cart-summary-row cart-promotion"><span>Khuyến mãi</span><b>−{money(cart.discount)}</b></div>}
-            <div className="cart-summary-total"><b>Tổng tiền</b><strong>{money(cart.total)}</strong></div>
+            {selectedDiscount > 0 && <div className="cart-summary-row cart-promotion"><span>Khuyến mãi</span><b>−{money(selectedDiscount)}</b></div>}
+            {cart.couponCode && !allItemsSelected && <p className="cart-checkout-note">Mã giảm giá sẽ được kiểm tra theo các sản phẩm đã chọn khi đặt hàng.</p>}
+            <div className="cart-summary-total"><b>Tổng tiền tạm tính</b><strong>{money(selectedTotal)}</strong></div>
             <small className="cart-vat">(Đã bao gồm VAT)</small>
             <button className="cart-checkout" disabled={checkoutBlocked} onClick={openCheckout}>TIẾN HÀNH ĐẶT HÀNG</button>
             {checkoutNotice && <p className="cart-checkout-note" role="status">{checkoutNotice}</p>}
@@ -361,6 +414,8 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
       <p>Mã đơn: <strong>{checkoutResult.orderCode}</strong> · Trạng thái: <strong>{checkoutResult.status === 'pending' ? 'Chờ xác nhận' : checkoutResult.status}</strong></p>
       <p>Thanh toán: <strong>{checkoutResult.paymentMethod === 'cod'
         ? 'Thanh toán khi nhận hàng'
+        : checkoutResult.paymentMethod === 'vnpay'
+          ? 'VNPay Sandbox - đang chờ thanh toán'
         : paymentStatus?.paymentStatus === 'paid'
           ? 'Sandbox - đã thanh toán'
           : paymentStatus?.paymentStatus === 'failed'
@@ -387,6 +442,13 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
         </>}
         {paymentError && <p className="cart-coupon-error" role="alert">{paymentError}</p>}
       </div>}
+      {checkoutResult.paymentMethod === 'vnpay' && <div className="cart-sandbox-actions">
+        <p>Thanh toán thử qua VNPay Sandbox. Đây là giao dịch mô phỏng, không thu tiền thật.</p>
+        <button className="cart-primary" onClick={startVnpay} disabled={busy}>
+          {busy ? 'Đang kết nối...' : 'Thanh toán qua VNPay Sandbox'}
+        </button>
+        {paymentError && <p className="cart-coupon-error" role="alert">{paymentError}</p>}
+      </div>}
     </div>}
 
     {checkoutOpen && <div className="cart-checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
@@ -408,11 +470,12 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
           <fieldset>
             <legend>Phương thức thanh toán</legend>
             <label><input type="radio" name="payment" value="cod" checked={delivery.paymentMethod === 'cod'} onChange={() => setDelivery(current => ({ ...current, paymentMethod: 'cod' }))} disabled={busy}/> Thanh toán khi nhận hàng (COD)</label>
-            <label><input type="radio" name="payment" value="sandbox" checked={delivery.paymentMethod === 'sandbox'} onChange={() => setDelivery(current => ({ ...current, paymentMethod: 'sandbox' }))} disabled={busy}/> Thanh toán sandbox (trả trước)</label>
+            <label><input type="radio" name="payment" value="vnpay" checked={delivery.paymentMethod === 'vnpay'} onChange={() => setDelivery(current => ({ ...current, paymentMethod: 'vnpay' }))} disabled={busy}/> VNPay Sandbox (thử nghiệm, không thu tiền thật)</label>
           </fieldset>
         </div>
         <div className="cart-checkout-confirm">
-          <div><span>Tổng thanh toán</span><strong>{money(cart.total)}</strong></div>
+          <div><span>Tổng tiền tạm tính</span><strong>{money(selectedTotal)}</strong></div>
+          {cart.couponCode && !allItemsSelected && <p className="cart-checkout-note">Mã giảm giá sẽ được tính lại trên các sản phẩm đã chọn.</p>}
           {checkoutError && <p className="cart-coupon-error" role="alert">{checkoutError}</p>}
           <button className="cart-primary" onClick={submitCheckout} disabled={busy}>{busy ? 'Đang xử lý...' : 'XÁC NHẬN ĐẶT HÀNG'}</button>
         </div>

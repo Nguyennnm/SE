@@ -6,12 +6,15 @@ import type { AuthUser } from '../../middleware/authMiddleware.js';
 import type { CheckoutInput } from './order.validation.js';
 import type { PaymentResult, PaymentResultInput } from './order.validation.js';
 import { promotionService } from '../promotions/promotion.service.js';
+import { env } from '../../config/env.js';
+import { dateFormat, ProductCode, VnpLocale } from 'vnpay';
+import { parseVnpayQuery, vnpayClient } from './vnpay.js';
 
 export interface CheckoutOrder {
   id: number;
   orderCode: string;
   status: 'pending' | 'confirmed' | 'completed' | 'cancelled';
-  paymentMethod: 'cod' | 'sandbox';
+  paymentMethod: 'cod' | 'sandbox' | 'vnpay';
   paymentStatus: 'not_required' | 'pending' | 'paid' | 'failed' | 'cancelled' | 'unverified';
   subtotal: number;
   discount: number;
@@ -24,7 +27,7 @@ export interface TrackedOrder {
   id: number;
   orderCode: string;
   status: string;
-  paymentMethod: 'cod' | 'sandbox';
+  paymentMethod: 'cod' | 'sandbox' | 'vnpay';
   paymentStatus: string;
   subtotal: number;
   discount: number;
@@ -92,7 +95,7 @@ function canonicalHash(input: CheckoutInput, items: CheckoutInput['confirmedItem
 
 async function readOrder(client: PoolClient, orderId: number): Promise<CheckoutOrder> {
   const order = await client.query<{
-    id: number; order_code: string; status: CheckoutOrder['status']; payment_method: 'cod' | 'sandbox';
+    id: number; order_code: string; status: CheckoutOrder['status']; payment_method: 'cod' | 'sandbox' | 'vnpay';
     payment_status: CheckoutOrder['paymentStatus']; subtotal_vnd: number; discount_vnd: number;
     total_vnd: number; created_at: Date;
   }>(
@@ -134,7 +137,7 @@ async function readOrder(client: PoolClient, orderId: number): Promise<CheckoutO
 
 async function readCart(client: PoolClient, userId: number): Promise<CartRow[]> {
   const cart = await client.query<{ id: number; coupon_code: string | null }>(
-    'SELECT id, coupon_code FROM shopping_carts WHERE user_id = $1',
+    'SELECT id, coupon_code FROM shopping_carts WHERE user_id = $1 FOR UPDATE',
     [userId]
   );
   if (!cart.rows[0]) return [];
@@ -150,7 +153,7 @@ async function readCart(client: PoolClient, userId: number): Promise<CartRow[]> 
   );
   const result = await client.query<CartRow>(
     `SELECT c.id AS cart_id, ci.variant_id, v.sku,
-            COALESCE(v.variant_name, p.model_name) AS name,
+            p.model_name AS name,
             ci.quantity, v.selling_price_vnd AS unit_price,
             GREATEST(COALESCE(i.quantity_on_hand, 0) - COALESCE(i.quantity_reserved, 0), 0) AS available_stock,
             p.is_active AS product_active, v.is_active AS variant_active, c.coupon_code
@@ -202,7 +205,7 @@ export class OrderService {
   async orderDetail(user: AuthUser, orderCode: string): Promise<TrackedOrder> {
     requireDatabase();
     const found = await pool.query<{
-      id: number; order_code: string; status: string; payment_method: 'cod' | 'sandbox';
+      id: number; order_code: string; status: string; payment_method: 'cod' | 'sandbox' | 'vnpay';
       payment_status: string; subtotal_vnd: number; discount_vnd: number; total_vnd: number;
       created_at: Date; full_name: string | null; phone: string | null; shipping_address: string | null;
     }>(
@@ -423,17 +426,20 @@ export class OrderService {
         throw new AppError('Giỏ hàng đang trống.', 409, 'CART_EMPTY');
       }
 
-      const cartItems = cart.map(row => ({
+      const selectedSkus = new Set(input.confirmedItems.map(item => item.sku));
+      const selectedCart = cart.filter(row => selectedSkus.has(row.sku));
+      const selectedCartItems = selectedCart.map(row => ({
         sku: row.sku,
         quantity: Number(row.quantity),
         unitPrice: Number(row.unit_price),
       }));
-      if (JSON.stringify([...cartItems].sort((a, b) => a.sku.localeCompare(b.sku)))
+      if (selectedCart.length !== input.confirmedItems.length
+        || JSON.stringify([...selectedCartItems].sort((a, b) => a.sku.localeCompare(b.sku)))
         !== JSON.stringify([...input.confirmedItems].sort((a, b) => a.sku.localeCompare(b.sku)))) {
-        throw new AppError('Nội dung giỏ hàng xác nhận đã thay đổi. Vui lòng xác nhận lại.', 409, 'ORDER_CART_CHANGED');
+        throw new AppError('Sản phẩm được chọn hoặc nội dung giỏ hàng đã thay đổi. Vui lòng kiểm tra lại.', 409, 'ORDER_CART_CHANGED');
       }
 
-      for (const row of cart) {
+      for (const row of selectedCart) {
         if (!row.product_active || !row.variant_active) {
           throw new AppError(`Sản phẩm ${row.sku} đã ngừng kinh doanh.`, 409, 'ORDER_PRODUCT_UNAVAILABLE');
         }
@@ -453,13 +459,13 @@ export class OrderService {
         throw new AppError('Mã giảm giá đã thay đổi. Vui lòng kiểm tra lại tóm tắt đơn hàng.', 409, 'ORDER_COUPON_CHANGED');
       }
 
-      const subtotal = cart.reduce((sum, row) => sum + Number(row.unit_price) * Number(row.quantity), 0);
+      const subtotal = selectedCart.reduce((sum, row) => sum + Number(row.unit_price) * Number(row.quantity), 0);
       const promotion = couponCode
         ? await promotionService.validate(client, couponCode, subtotal, user.id, true)
         : null;
       const discount = promotion?.discount ?? 0;
       const total = Math.max(0, subtotal - discount);
-      const requestHash = canonicalHash(input, cartItems);
+      const requestHash = canonicalHash(input, selectedCartItems);
 
       const orderCode = `DH-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
       const order = await client.query<{ id: number }>(
@@ -499,7 +505,7 @@ export class OrderService {
         [orderId]
       );
 
-      for (const row of cart) {
+      for (const row of selectedCart) {
         await client.query(
           `INSERT INTO order_items (order_id, variant_id, quantity, unit_price_vnd)
            VALUES ($1, $2, $3, $4)`,
@@ -529,17 +535,26 @@ export class OrderService {
         );
       }
 
-      await client.query('DELETE FROM cart_items WHERE cart_id = $1', [cart[0].cart_id]);
       await client.query(
-        'UPDATE shopping_carts SET coupon_code = NULL, updated_at = NOW() WHERE id = $1',
-        [cart[0].cart_id]
+        'DELETE FROM cart_items WHERE cart_id = $1 AND variant_id = ANY($2::bigint[])',
+        [selectedCart[0].cart_id, selectedCart.map(row => row.variant_id)]
       );
+      const remaining = await client.query(
+        'SELECT 1 FROM cart_items WHERE cart_id = $1 LIMIT 1',
+        [selectedCart[0].cart_id]
+      );
+      if (!remaining.rowCount) {
+        await client.query(
+          'UPDATE shopping_carts SET coupon_code = NULL, updated_at = NOW() WHERE id = $1',
+          [selectedCart[0].cart_id]
+        );
+      }
       await client.query(
         `UPDATE order_requests
          SET status = 'completed', order_id = $2, request_hash = $3,
              confirmed_items = $4::jsonb, updated_at = NOW()
          WHERE id = $1`,
-        [requestId, orderId, requestHash, JSON.stringify(cartItems)]
+        [requestId, orderId, requestHash, JSON.stringify(selectedCartItems)]
       );
 
       return { order: await readOrder(client, orderId), repeated: false };
@@ -621,6 +636,163 @@ export class OrderService {
         status: createdRow.status,
       };
     });
+  }
+
+  async startVnpayPayment(user: AuthUser, orderCode: string, ipAddr: string) {
+    requireDatabase();
+    return inTransaction(async client => {
+      const orderResult = await client.query<{
+        id: number; order_code: string; payment_method: string; payment_status: string;
+        total_vnd: number; status: string;
+      }>(
+        `SELECT id, order_code, payment_method, payment_status, total_vnd, status
+         FROM orders
+         WHERE order_code = $1 AND user_id = $2
+         FOR UPDATE`,
+        [orderCode, user.id]
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new AppError('Không tìm thấy đơn hàng hoặc đơn hàng không thuộc tài khoản của bạn.', 404, 'ORDER_NOT_FOUND');
+      if (order.payment_method !== 'vnpay') throw new AppError('Đơn hàng này không sử dụng VNPay Sandbox.', 409, 'INVALID_PAYMENT_METHOD');
+      if (order.status === 'cancelled') throw new AppError('Đơn hàng đã bị hủy.', 409, 'ORDER_CANCELLED');
+      if (order.payment_status === 'paid') throw new AppError('Đơn hàng đã được thanh toán thành công.', 409, 'PAYMENT_ALREADY_PAID');
+
+      const pending = await client.query<{ transaction_code: string }>(
+        `SELECT transaction_code FROM payment_transactions
+         WHERE order_id = $1 AND status = 'pending'
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1 FOR UPDATE`,
+        [order.id]
+      );
+      const transactionCode = pending.rows[0]?.transaction_code ?? `VNP-${randomBytes(12).toString('hex').toUpperCase()}`;
+      if (!pending.rows[0]) {
+        await client.query(
+          `INSERT INTO payment_transactions (order_id, transaction_code, amount_vnd, status)
+           VALUES ($1, $2, $3, 'pending')`,
+          [order.id, transactionCode, Number(order.total_vnd)]
+        );
+      }
+      await client.query(
+        'UPDATE orders SET payment_status = $2 WHERE id = $1',
+        [order.id, 'pending']
+      );
+      await client.query(
+        `INSERT INTO payment_audit (order_id, transaction_code, event, detail)
+         VALUES ($1, $2, 'payment.requested', $3::jsonb)`,
+        [order.id, transactionCode, JSON.stringify({ provider: 'vnpay', amount: Number(order.total_vnd) })]
+      );
+
+      const clientIp = ipAddr.replace(/^::ffff:/, '');
+      const createdAt = new Date();
+      const expiresAt = new Date(createdAt.getTime() + 15 * 60_000);
+      const paymentUrl = vnpayClient.buildPaymentUrl({
+        vnp_Amount: Number(order.total_vnd),
+        vnp_CreateDate: dateFormat(createdAt),
+        vnp_ExpireDate: dateFormat(expiresAt),
+        vnp_IpAddr: clientIp === '::1' ? '127.0.0.1' : clientIp || '127.0.0.1',
+        vnp_TxnRef: transactionCode,
+        vnp_OrderInfo: `Thanh toan don hang ${order.order_code}`,
+        vnp_OrderType: ProductCode.Other,
+        vnp_ReturnUrl: env.VNPAY_RETURN_URL,
+        vnp_Locale: VnpLocale.VN,
+      });
+
+      return {
+        orderCode: order.order_code,
+        transactionCode,
+        amount: Number(order.total_vnd),
+        paymentUrl,
+      };
+    });
+  }
+
+  async processVnpayIpn(input: unknown): Promise<{ RspCode: string; Message: string }> {
+    const params = parseVnpayQuery(input);
+    if (!params) return { RspCode: '97', Message: 'Invalid Checksum' };
+    const verified = vnpayClient.verifyIpnCall(params);
+    if (!verified.isVerified) return { RspCode: '97', Message: 'Invalid Checksum' };
+
+    requireDatabase();
+    return inTransaction(async client => {
+      const result = await client.query<{
+        id: number; order_id: number; transaction_code: string; amount_vnd: number; status: string;
+        order_code: string; order_status: string; payment_status: string;
+      }>(
+        `SELECT pt.id, pt.order_id, pt.transaction_code, pt.amount_vnd, pt.status,
+                o.order_code, o.status AS order_status, o.payment_status
+         FROM payment_transactions pt
+         JOIN orders o ON o.id = pt.order_id
+         WHERE pt.transaction_code = $1
+         FOR UPDATE OF pt, o`,
+        [verified.vnp_TxnRef]
+      );
+      const transaction = result.rows[0];
+      if (!transaction) return { RspCode: '01', Message: 'Order not found' };
+      if (Number(verified.vnp_Amount) !== Number(transaction.amount_vnd)) {
+        return { RspCode: '04', Message: 'Invalid amount' };
+      }
+      if (transaction.status !== 'pending' || transaction.payment_status === 'paid') {
+        return { RspCode: '02', Message: 'Order already confirmed' };
+      }
+
+      const responseCode = String(verified.vnp_ResponseCode);
+      const transactionStatus = String(verified.vnp_TransactionStatus ?? '');
+      const status: PaymentResult = verified.isSuccess && transactionStatus === '00'
+        ? 'paid'
+        : responseCode === '24'
+          ? 'cancelled'
+          : responseCode === '07'
+            ? 'unverified'
+            : 'failed';
+      const gatewayResult = {
+        responseCode,
+        transactionStatus,
+        transactionNo: verified.vnp_TransactionNo == null ? null : String(verified.vnp_TransactionNo),
+        bankCode: verified.vnp_BankCode ?? null,
+        payDate: verified.vnp_PayDate == null ? null : String(verified.vnp_PayDate),
+      };
+      await client.query(
+        `UPDATE payment_transactions
+         SET status = $2, gateway_result = $3::jsonb, updated_at = NOW()
+         WHERE id = $1`,
+        [transaction.id, status, JSON.stringify(gatewayResult)]
+      );
+      await client.query('UPDATE orders SET payment_status = $2 WHERE id = $1', [transaction.order_id, status]);
+      await client.query(
+        `INSERT INTO payment_audit (order_id, transaction_code, event, detail)
+         VALUES ($1, $2, $3, $4::jsonb)`,
+        [
+          transaction.order_id,
+          transaction.transaction_code,
+          `payment.${status}`,
+          JSON.stringify({ ...gatewayResult, orderCode: transaction.order_code }),
+        ]
+      );
+      if (status === 'paid' && transaction.order_status === 'cancelled') {
+        await client.query(
+          `INSERT INTO payment_audit (order_id, transaction_code, event, detail)
+           VALUES ($1, $2, 'refund.review_required', $3::jsonb)`,
+          [transaction.order_id, transaction.transaction_code, JSON.stringify({ reason: 'vnpay_payment_after_order_cancelled' })]
+        );
+      }
+      return { RspCode: '00', Message: 'Confirm Success' };
+    });
+  }
+
+  async verifyVnpayReturn(input: unknown): Promise<{ orderCode: string }> {
+    const params = parseVnpayQuery(input);
+    if (!params || !vnpayClient.verifyReturnUrl(params).isVerified) {
+      throw new AppError('Thông tin trả về từ VNPay không hợp lệ.', 400, 'VNPAY_INVALID_RETURN');
+    }
+    requireDatabase();
+    const result = await pool.query<{ order_code: string }>(
+      `SELECT o.order_code
+       FROM payment_transactions pt JOIN orders o ON o.id = pt.order_id
+       WHERE pt.transaction_code = $1`,
+      [params.vnp_TxnRef]
+    );
+    if (!result.rows[0]) throw new AppError('Không tìm thấy đơn hàng từ giao dịch VNPay.', 404, 'ORDER_NOT_FOUND');
+    return { orderCode: result.rows[0].order_code };
   }
 
   async recordPaymentResult(user: AuthUser, input: PaymentResultInput): Promise<{

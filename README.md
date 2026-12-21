@@ -63,6 +63,34 @@ UC25 cần áp dụng migration khuyến mãi sau các migration tạo bảng đ
 npm --prefix backend run db:apply -- ../database/migrations/020_uc25_promotions.sql
 ```
 
+Để áp dụng toàn bộ migration hiện có theo thứ tự số, trên database đã có schema nền và catalog:
+
+```bash
+npm --prefix backend run db:migrate
+```
+
+Có thể xem danh sách mà không kết nối database bằng `npm --prefix backend run db:migrate -- --list`.
+Các migration đã chạy được lưu trong `schema_migrations`; lần chạy sau sẽ bỏ qua chúng và từ chối
+nếu nội dung của một migration đã áp dụng bị sửa. Với database đã được cập nhật thủ công trước đây,
+hãy sao lưu và kiểm tra trạng thái schema trước lần chạy đầu vì công cụ không thể tự suy ra lịch sử cũ.
+
+### Chạy VNPay Sandbox cục bộ
+
+Mở hai terminal từ thư mục gốc repo. Terminal thứ nhất chạy mock gateway và dashboard tại
+`http://localhost:4242/dashboard`; terminal thứ hai chạy backend. Sau khi frontend cũng đang chạy,
+chọn **VNPay Sandbox** ở bước đặt hàng. Thanh toán thành công/thất bại/hủy được chọn trên trang mock,
+còn backend chỉ cập nhật trạng thái sau khi xác thực IPN đã ký.
+
+```bash
+npm --prefix backend run sandbox:vnpay
+npm --prefix backend run dev
+```
+
+Thông tin mock mặc định trong `backend/.env.example` khớp với pay-sandbox. Có thể cấu hình lại
+`PAY_SANDBOX_HOST`, `PAY_SANDBOX_PORT`, `PAY_SANDBOX_URL` (base URL mock VNPay, mặc định có hậu tố
+`/vnpay`), `VNPAY_TMN_CODE` và `VNPAY_HASH_SECRET`
+trong `backend/.env`. Đây chỉ là môi trường thử nghiệm, không sử dụng thông tin merchant thật.
+
 Tài liệu chi tiết: [Frontend](frontend/README.md) · [Database](docs/database/README_PA4.md) · [Kịch bản Search/Detail](docs/integration/search-demo.md).
 
 ## Chạy web trên Windows 11 — đã có PostgreSQL local

@@ -76,6 +76,8 @@
 .pdp-description p{font-size:12px;line-height:1.75;margin:0 0 10px;color:#33445c}
 .pdp-desc-h2{font-size:14px;line-height:1.4;margin:16px 0 8px;color:#13233c}
 .pdp-desc-h3{font-size:12.5px;line-height:1.45;margin:14px 0 6px;color:#1d2a3e}
+.pdp-desc-list{margin:0 0 12px;padding-left:20px;font-size:12px;line-height:1.75;color:#33445c}
+.pdp-desc-list li{margin-bottom:2px}
 .pdp-desc-feature{padding-left:10px;border-left:2px solid #d9e4f8}
 .pdp-desc-feature b{color:#13233c}
 .pdp-desc-figure{margin:12px 0 14px;padding:12px;background:#f7f9fc;border:1px solid #eef1f6;border-radius:10px;text-align:center}

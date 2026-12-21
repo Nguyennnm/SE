@@ -7,6 +7,7 @@ export type DescriptionBlock =
   | { type: 'heading'; level: 2 | 3; text: string }
   | { type: 'feature'; label: string; body: string }
   | { type: 'paragraph'; text: string }
+  | { type: 'list'; items: string[] }
   | { type: 'image'; src: string; alt: string; caption?: string; order: number };
 
 const ROMAN_HEADING = /^(I|II|III|IV|V)\.\s+\S/;
@@ -15,7 +16,7 @@ const COLON_LABEL = /^[^.:!?]{3,70}:\s*$/;
 const SENTENCE_END = /[.!?…"”]$/;
 const STARTS_PUNCT = /^[,.;:)\]\-%!?]/;
 const STARTS_LOWER_OR_DIGIT = /^[\p{Ll}0-9]/u;
-const ENDS_HANGING = /(?:^|\s)(?:của|tại|với|và|như|là|các|một|chiếc|dòng|hệ thống|cửa hàng|showroom|website|trang web|những|cho|trong|trên|đến|từ|bởi|cùng|hay|hoặc|nhờ|khi|để|về|vào|ra|qua|theo|gồm|nhất|hơn|rất|khá|cũng|đã|đang|sẽ|có|được|mang|tích hợp|trang bị|sở hữu|hỗ trợ|Laptop|Điện thoại|Máy tính bảng|Asus|ASUS|Acer|Dell|HP|Lenovo|MSI|Apple|Samsung|LG|Xiaomi|OPPO|MacBook|iPhone|iPad)$/i;
+const ENDS_HANGING = /(?:^|\s)(?:của|tại|với|và|như|là|các|một|chiếc|dòng|hệ thống|cửa hàng|showroom|website|trang web|trang|những|cho|trong|trên|đến|từ|bởi|cùng|hay|hoặc|nhờ|khi|để|về|vào|ra|qua|theo|gồm|nhất|hơn|rất|khá|cũng|đã|đang|sẽ|có|được|mang|tích hợp|trang bị|sở hữu|hỗ trợ|Laptop|Điện thoại|Máy tính bảng|Asus|ASUS|Acer|Dell|HP|Lenovo|MSI|Apple|Samsung|LG|Xiaomi|OPPO|MacBook|iPhone|iPad)$/i;
 
 function isStructuralHeading(line: string): boolean {
   return ROMAN_HEADING.test(line) || NUMBERED_HEADING.test(line) || COLON_LABEL.test(line);
@@ -51,7 +52,10 @@ export function sanitizeDescriptionLines(raw?: string | null): string[] {
     const heading = isStructuralHeading(line);
     const prevHeading = isStructuralHeading(prev);
     if (!prevHeading && !SENTENCE_END.test(prev)) {
-      if (!heading && (ENDS_HANGING.test(prev) || STARTS_LOWER_OR_DIGIT.test(line) || prev.length < 22)) {
+      // Dòng trước ngắn chỉ được nối khi dòng sau cũng là mảnh câu; dòng sau là câu dài hoàn chỉnh
+      // thì dòng trước là tiêu đề (vd. "Đặc điểm nổi bật").
+      const shortFragment = prev.length < 22 && !(SENTENCE_END.test(line) && line.length >= 40);
+      if (!heading && (ENDS_HANGING.test(prev) || STARTS_LOWER_OR_DIGIT.test(line) || shortFragment)) {
         merged[merged.length - 1] = `${prev} ${line}`;
         continue;
       }
@@ -65,6 +69,16 @@ export function sanitizeDescriptionLines(raw?: string | null): string[] {
 export function sanitizeDescriptionText(raw?: string | null): string {
   return sanitizeDescriptionLines(raw).join('\n');
 }
+
+// Mô tả không đánh số (vd. iPhone 16): tiêu đề là dòng ngắn không chấm câu (hoặc câu hỏi ngắn)
+// mà dòng ngay sau là một câu hoàn chỉnh. Dòng ngắn đứng trước một tiêu đề khác là chú thích ảnh.
+function isPlainHeading(line: string, next?: string): boolean {
+  if (!next || line.length > 90 || line.length < 4) return false;
+  if (SENTENCE_END.test(line) && !line.endsWith('?')) return false;
+  return next.length >= 60 || (SENTENCE_END.test(next) && !next.endsWith('?') && next.length >= 40);
+}
+
+const isShortSentence = (line: string) => SENTENCE_END.test(line) && !line.endsWith('?') && line.length <= 120;
 
 function isCaptionCandidate(line: string): boolean {
   if (isStructuralHeading(line)) return false;
@@ -98,12 +112,32 @@ export function buildDescriptionBlocks(
     | { type: 'heading'; level: 2 | 3; text: string }
     | { type: 'feature'; label: string; body: string }
     | { type: 'caption'; text: string }
+    | { type: 'list'; items: string[] }
     | { type: 'paragraph'; text: string };
+
+  // Mô tả có tiêu đề đánh số (I., 1., "Nhãn:") giữ nguyên cách tách cũ;
+  // mô tả không đánh số thì nhận tiêu đề theo isPlainHeading.
+  const plainLayout = !lines.some(isStructuralHeading);
+  // Bảng thông số chép từ nguồn (dòng "Thông số …" trở đi) có tab Thông số riêng: giữ dạng đoạn văn.
+  const specStart = lines.findIndex((l) => /^Thông số(\s|$)/i.test(l));
+  const plainEnd = specStart === -1 ? lines.length : specStart;
 
   const draft: DraftBlock[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (ROMAN_HEADING.test(line)) {
+    if (plainLayout && specStart !== -1 && i >= plainEnd) {
+      // Phần thông số: dòng đầu làm tiêu đề, các dòng sau giữ nguyên dạng đoạn ngắn (không ăn ảnh)
+      draft.push(i === plainEnd ? { type: 'heading', level: 3, text: line } : { type: 'paragraph', text: line });
+    } else if (plainLayout && isPlainHeading(line, lines[i + 1])) {
+      draft.push({ type: 'heading', level: 3, text: line });
+      // Ngay sau tiêu đề là từ 3 câu ngắn trở lên → danh sách gạch đầu dòng
+      let j = i + 1;
+      while (j < lines.length && isShortSentence(lines[j])) j++;
+      if (j - (i + 1) >= 3) {
+        draft.push({ type: 'list', items: lines.slice(i + 1, j) });
+        i = j - 1;
+      }
+    } else if (ROMAN_HEADING.test(line)) {
       draft.push({ type: 'heading', level: 2, text: line });
     } else if (NUMBERED_HEADING.test(line)) {
       draft.push({ type: 'heading', level: 3, text: line });
@@ -123,7 +157,7 @@ export function buildDescriptionBlocks(
   }
 
   const hasCaption = draft.some((b) => b.type === 'caption');
-  const hasNumberedHeading = draft.some((b) => b.type === 'heading' && b.level === 3);
+  const hasNumberedHeading = !plainLayout && draft.some((b) => b.type === 'heading' && b.level === 3);
 
   const blocks: DescriptionBlock[] = [];
   let imgCursor = 0;
@@ -152,6 +186,10 @@ export function buildDescriptionBlocks(
     }
 
     if (item.type === 'heading') {
+      // Trước phần thông số: đặt nốt các ảnh chưa dùng để ảnh luôn nằm trong phần mô tả
+      if (plainLayout && specStart !== -1 && item.text === lines[plainEnd]) {
+        for (let img = takeImage(); img; img = takeImage()) blocks.push(img);
+      }
       blocks.push(item);
       pendingSectionImage = !hasCaption && hasNumberedHeading && item.level === 3;
       continue;

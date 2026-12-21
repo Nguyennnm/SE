@@ -40,18 +40,17 @@ const variantLabel = (v: ProductVariant) => {
 export interface ProductPageProps {
   productId: string;
   sku?: string;
-  saved: (id: string) => boolean;
-  onSave: (id: string) => void;
   onSkuChange: (sku: string) => void;
   onOpenProduct: (id: string, sku?: string) => void;
   onBack: () => void;
   onCategory: (categoryName: string) => void;
-  onAddToCart: (product: Product, quantity: number, buyNow: boolean) => void;
+  onAddToCart: (product: Product, quantity: number, buyNow: boolean, source?: HTMLElement) => Promise<void> | void;
+  onViewed?: (product: Product) => void;
   onCompare?: (product: Product) => void;
   comparedSkus?: string[];
 }
 
-export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpenProduct, onBack, onCategory, onAddToCart, onCompare, comparedSkus = [] }: ProductPageProps) {
+export function ProductPage({ productId, sku, onSkuChange, onOpenProduct, onBack, onCategory, onAddToCart, onViewed, onCompare, comparedSkus = [] }: ProductPageProps) {
   const [product, setProduct] = useState<Product | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ message: string; status: number } | null>(null);
@@ -85,6 +84,11 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
     getSimilarProducts(product, controller.signal).then(items => { if (!controller.signal.aborted) setSimilar(items); }).catch(() => undefined);
     return () => controller.abort();
   }, [product?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!product) return;
+    onViewed?.(product);
+  }, [product, onViewed]);
 
   useEffect(() => { setImageIndex(0); setQuantity(1); }, [product?.selectedSku]);
 
@@ -202,11 +206,9 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
         </div>
 
         <div className="pdp-actions">
-          <button className="pdp-add-cart" disabled={!canBuy} onClick={() => onAddToCart(p, quantity, false)}><Icon name="cart" size={18}/>Thêm vào giỏ</button>
-          <button className="pdp-buy-now" disabled={!canBuy} onClick={() => onAddToCart(p, quantity, true)}><b>Mua ngay</b><small>Giao tận nơi hoặc nhận tại cửa hàng</small></button>
+          <button className="pdp-add-cart" disabled={!canBuy} onClick={event => onAddToCart(p, quantity, false, event.currentTarget)}><Icon name="cart" size={18}/>Thêm vào giỏ</button>
+          <button className="pdp-buy-now" disabled={!canBuy} onClick={event => onAddToCart(p, quantity, true, event.currentTarget)}><b>Mua ngay</b><small>Giao tận nơi hoặc nhận tại cửa hàng</small></button>
         </div>
-        <button className={`pdp-save ${saved(p.id) ? 'is-saved' : ''}`} aria-pressed={saved(p.id)} onClick={() => onSave(p.id)}><Icon name="heart" size={16}/>{saved(p.id) ? 'Đã lưu sản phẩm' : 'Lưu để xem sau'}</button>
-        <small className="mock-disclaimer">Giá tham khảo từ catalog. Tồn kho phục vụ demo. Giỏ hàng không giữ hàng trong kho (BR05).</small>
       </div>
     </section>
 
@@ -227,6 +229,9 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
                   }
                   if (block.type === 'feature') {
                     return <p key={i} className="pdp-desc-feature"><b>{block.label}:</b> {block.body}</p>;
+                  }
+                  if (block.type === 'list') {
+                    return <ul key={i} className="pdp-desc-list">{block.items.map((item, k) => <li key={k}>{item}</li>)}</ul>;
                   }
                   if (block.type === 'image') {
                     return <figure key={`${block.src}-${i}`} className="pdp-desc-figure" data-image-order={block.order}>
@@ -255,7 +260,7 @@ export function ProductPage({ productId, sku, saved, onSave, onSkuChange, onOpen
 
     {similar.length > 0 && <section className="pdp-similar">
       <div className="pdp-similar-head"><h2>Sản phẩm tương tự cùng phân khúc</h2><p>Cùng danh mục, mức giá gần nhất</p></div>
-      <div className="product-results pdp-similar-grid">{similar.map(s => <ProductCard key={`${s.id}:${s.selectedSku}`} product={s} saved={saved(s.id)} onSave={() => onSave(s.id)} onDetail={() => onOpenProduct(s.id, s.selectedSku)}/>)}</div>
+      <div className="product-results pdp-similar-grid">{similar.map(s => <ProductCard key={`${s.id}:${s.selectedSku}`} product={s} onDetail={() => onOpenProduct(s.id, s.selectedSku)} onAddToCart={async source => { await onAddToCart(s, 1, false, source); }}/>)}</div>
     </section>}
   </div>;
 }
