@@ -128,6 +128,7 @@ export async function searchTechnicalAnswer(technicalQuery: string): Promise<Web
       'Không đưa giá, tồn kho hay khuyến mãi của cửa hàng và không chèn URL.',
       'Chỉ xuất JSON dạng {"claims":[{"text":"Một kết luận kỹ thuật","sourceIds":[1]}],"unverified":["vấn đề chưa xác minh"]}.',
       'Mỗi kết luận cần ID nguồn thực sự hỗ trợ nó. Ghi ngắn gọn tên từng vấn đề còn thiếu bằng chứng trong unverified.',
+      'Mỗi text là một đoạn ngắn, có thể dùng **in đậm** cho cụm chính. Tránh HTML và giữ mỗi đoạn gắn với nguồn riêng.',
     ].join('\n'),
     JSON.stringify({
       question: technicalQuery.trim(),
@@ -148,7 +149,7 @@ export async function searchTechnicalAnswer(technicalQuery: string): Promise<Web
   const citations: WebCitation[] = [];
   for (const { text, sourceIds } of parsed.data.claims) {
     if (containsStoreInformation(text) || /https?:\/\/|www\./i.test(text)) return null;
-    if (answer) answer += '\n';
+    if (answer) answer += '\n\n';
     const startIndex = answer.length;
     answer += text;
 
@@ -161,7 +162,7 @@ export async function searchTechnicalAnswer(technicalQuery: string): Promise<Web
 
   const unverified = parsed.data.unverified;
   if (unverified.some(text => containsStoreInformation(text) || /https?:\/\/|www\./i.test(text))) return null;
-  if (unverified.length) answer += `\nChưa đủ bằng chứng để xác minh:\n${unverified.map(text => `- ${text}`).join('\n')}`;
+  if (unverified.length) answer += `\n\n### Chưa đủ bằng chứng để xác minh\n\n${unverified.map(text => `- ${text}`).join('\n')}`;
 
   return { sourceType: 'web', answer, citations, retrievedAt };
 }

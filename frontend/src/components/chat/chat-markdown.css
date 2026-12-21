@@ -1,0 +1,23 @@
+.chat-markdown {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown :is(p, ul, ol, blockquote, pre) { margin: 0 0 0.7em; }
+.chat-markdown > :last-child { margin-bottom: 0; }
+.chat-markdown p { white-space: pre-wrap; }
+.chat-markdown strong { font-weight: 700; }
+
+.chat-markdown :is(h3, h4) {
+  margin: 0.95em 0 0.4em;
+  font-size: 1em;
+  font-weight: 750;
+  line-height: 1.4;
+}
+
+.chat-markdown > :first-child { margin-top: 0; }
+.chat-markdown :is(ul, ol) { padding-inline-start: 1.4em; }
+.chat-markdown li + li { margin-top: 0.35em; }
+.chat-markdown li > :last-child { margin-bottom: 0; }
+.chat-markdown blockquote { border-inline-start: 3px solid #b9cfee; padding-inline-start: 0.8em; }
+.chat-markdown pre { max-width: 100%; overflow-x: auto; padding: 0.6em; border-radius: 6px; background: #eff4fb; }

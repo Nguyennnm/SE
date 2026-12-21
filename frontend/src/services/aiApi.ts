@@ -33,13 +33,14 @@ export type PendingAction = (
   | { type: 'add_to_cart' | 'update_cart'; quantity: number; sku: string }
   | { type: 'remove_from_cart'; sku: string }
   | { type: 'apply_coupon'; code: string }
-) & { id: string };
+) & { id: string; productName?: string };
 
 export interface ChatReply {
   conversationId: string;
   answer: string;
   intent: string;
   products: ChatProduct[];
+  showProductCards?: boolean;
   comparison: ChatProduct[] | null;
   citations: Citation[];
   pendingAction: PendingAction | null;

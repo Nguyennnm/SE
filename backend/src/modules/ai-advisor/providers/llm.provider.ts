@@ -1,7 +1,9 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { env } from '../../../config/env.js';
+import { chatModels } from './chat-models.js';
 import { GeminiRequestError, postToGemini } from './gemini.client.js';
+import { requestXKiroChat, XKiroRequestError } from './xkiro.client.js';
 
 const interactionSchema = z.object({
   status: z.literal('completed'),
@@ -10,7 +12,7 @@ const interactionSchema = z.object({
 
 const outputContentSchema = z.array(z.object({ type: z.string(), text: z.string().optional() }));
 
-async function generateWithModel(
+async function generateWithGemini(
   model: string,
   instructions: string,
   input: string,
@@ -63,7 +65,7 @@ export async function generateStructuredAnswer<T extends z.ZodType>(
     try {
       return validator.parse(JSON.parse(text));
     } catch {
-      throw new InvalidStructuredOutputError('Gemini response did not match the requested JSON schema');
+      throw new InvalidStructuredOutputError('Response did not match the requested JSON schema');
     }
   }, schema);
 }
@@ -76,30 +78,31 @@ async function generate<T>(
   parse: (text: string) => T,
   schema?: Record<string, unknown>,
 ): Promise<T> {
-  const primaryModel = env.AI_CHAT_MODEL;
-  const lastModel = env.AI_CHAT_FALLBACK_MODEL || primaryModel;
-  const models = lastModel === primaryModel ? [primaryModel] : [primaryModel, lastModel];
+  const models = chatModels();
   const failures: Error[] = [];
 
   for (const model of models) {
+    const { provider, id } = model;
     let retries = 0;
     while (true) {
       try {
-        return parse(await generateWithModel(model, instructions, input, schema));
+        const content = provider === 'xkiro'
+          ? (await requestXKiroChat(id, instructions, input, { schema })).content?.trim()
+          : await generateWithGemini(id, instructions, input, schema);
+        if (!content) throw new InvalidStructuredOutputError('Model returned an empty answer');
+        const text = provider === 'xkiro' && schema ? content.replace(/^```(?:json)?\s*|\s*```$/gi, '') : content;
+        const output = parse(text);
+        if (env.AI_LOGGING_ENABLED) console.info(`[AI] ${id}: ${schema ? 'structured reply' : 'reply'} OK`);
+        return output;
       } catch (error) {
-        if (error instanceof InvalidStructuredOutputError) {
-          failures.push(new Error(`${model}: ${error.message}`));
-          break;
-        }
-        if (!(error instanceof GeminiRequestError)) throw error;
-
-        const failure = new Error(`${model}: ${error.message}`, { cause: error });
-        if (!error.allowsModelFallback) throw failure;
+        if (!(error instanceof GeminiRequestError || error instanceof XKiroRequestError || error instanceof InvalidStructuredOutputError)) throw error;
+        const failure = new Error(`${id}: ${error.message}`, { cause: error });
+        if (error instanceof GeminiRequestError && !error.allowsModelFallback) throw failure;
 
         failures.push(failure);
         if (env.AI_LOGGING_ENABLED) console.warn(`[AI] ${failure.message}`);
 
-        if (model !== lastModel || error.httpStatus !== 503 || retries === 2) break;
+        if (!(error instanceof GeminiRequestError) || model !== models.at(-1) || error.httpStatus !== 503 || retries === 2) break;
 
         const backoffMs = 1000 * 2 ** retries + Math.floor(Math.random() * 250);
         retries += 1;
@@ -108,5 +111,6 @@ async function generate<T>(
     }
   }
 
-  throw new AggregateError(failures, `Gemini generation failed (${failures.map(failure => failure.message).join(' | ')})`);
+  const label = models.every(model => model.provider === 'gemini') ? 'Gemini' : 'AI';
+  throw new AggregateError(failures, `${label} generation failed (${failures.map(failure => failure.message).join(' | ')})`);
 }

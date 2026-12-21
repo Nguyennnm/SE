@@ -3,64 +3,89 @@ import type { PoolClient } from 'pg';
 import { env } from '../../../config/env.js';
 import { cartService, type CartOwner } from '../../cart/cart.service.js';
 import { validateCouponCode, validateQuantity, validateSku } from '../../cart/cart.validation.js';
+import { structuredSearch } from '../retrieval/structured.retriever.js';
 import type { PendingAction } from './conversation.memory.js';
+import { quotesCurrentMessage, resolveProductReference, type ConversationProduct } from './conversation-products.js';
 import type { Intent } from './intent.router.js';
 import { getToolArguments } from './tools.registry.js';
 
+const writeTools = {
+  add_to_cart: 'add_to_cart',
+  update_cart: 'update_cart_quantity',
+  remove_from_cart: 'remove_cart_item',
+  apply_coupon: 'apply_coupon',
+} as const;
+
 export const cartIntents = new Set<Intent['intent']>(['view_cart', 'add_to_cart', 'update_cart', 'remove_from_cart', 'apply_coupon']);
 
-export async function runCartTool(intent: Intent['intent'], raw: string, owner: CartOwner): Promise<{ answer: string; pendingAction: PendingAction | null }> {
-  if (!env.AI_AGENT_ENABLED) return { answer: 'Bạn có thể mở giỏ hàng để xem hoặc thay đổi sản phẩm.', pendingAction: null };
-  const text = raw.normalize('NFC');
+interface CartContext {
+  lastShownSkus: readonly string[];
+  recentProducts: readonly ConversationProduct[];
+  selectedSku: string | null;
+}
+
+function cartReply(answer: string, pendingAction: PendingAction | null = null) {
+  return { answer, pendingAction };
+}
+
+export async function runCartTool(intent: Intent['intent'], message: string, owner: CartOwner, context: CartContext) {
+  if (!env.AI_AGENT_ENABLED) return cartReply('Bạn có thể mở giỏ hàng để xem hoặc thay đổi sản phẩm.');
+  const cart = await cartService.getCart(owner);
   if (intent === 'view_cart') {
-    if (!/^(?:(?:cho tôi |tôi muốn )?xem )?(?:giỏ hàng(?: của tôi)?|trong giỏ có gì)[?.!]*$/iu.test(text)) {
-      return { answer: 'Bạn có thể nhắn “Xem giỏ hàng” để xem giỏ hiện tại.', pendingAction: null };
-    }
-    await getToolArguments('get_cart', { request: text });
-    const cart = await cartService.getCart(owner);
-    return {
-      answer: cart.items.map(item => [item.quantity, '×', item.name, '(' + item.sku + ')'].join(' ')).join('\n')
-        || 'Giỏ hàng của bạn đang trống.',
-      pendingAction: null,
-    };
+    return cartReply(cart.items.map(item => '- ' + [item.quantity, '×', item.name, '(' + item.sku + ')'].join(' ')).join('\n')
+      || 'Giỏ hàng của bạn đang trống.');
   }
 
-  const add = /^thêm ([a-z0-9._-]+) (\d+)(?: cái)? vào giỏ(?: hàng)?[.!]?$/iu.exec(text);
-  const update = /^(?:sửa|đổi) ([a-z0-9._-]+) thành (\d+)(?: cái)?[.!]?$/iu.exec(text);
-  const remove = /^xóa ([a-z0-9._-]+) khỏi giỏ(?: hàng)?[.!]?$/iu.exec(text);
-  const coupon = /^(?:áp dụng|dùng) (?:mã (?:giảm giá )?)?([a-z0-9_-]+)(?: cho giỏ(?: hàng)?)?[.!]?$/iu.exec(text);
+  if (!(intent in writeTools)) return cartReply('Bạn muốn thực hiện thao tác nào với giỏ hàng?');
+  const tool = writeTools[intent as keyof typeof writeTools];
+  const args = await getToolArguments(tool, {
+    message,
+    lastShown: context.lastShownSkus.map((sku, index) => ({
+      ...context.recentProducts.find(product => product.sku === sku), sku, position: index + 1,
+    })),
+    recentProducts: context.recentProducts,
+    selectedSku: context.selectedSku,
+    cart: cart.items.map(({ sku, name, quantity }, index) => ({ position: index + 1, sku, name, quantity })),
+  });
+  if (!args?.request || !quotesCurrentMessage(message, args.request)) {
+    return cartReply('Mình chưa xác định được yêu cầu thay đổi giỏ. Bạn muốn mình thêm, xóa, đổi số lượng hay áp mã nào?');
+  }
   const id = randomUUID();
-  let pendingAction: PendingAction | null = null;
-
-  // A tool call can propose only a write explicitly stated in the current user turn.
-  if (intent === 'apply_coupon' && coupon) {
-    const code = validateCouponCode(coupon[1]);
-    const args = await getToolArguments('apply_coupon', { code });
-    if (args?.code.toUpperCase() === code) pendingAction = { id, type: intent, code };
-  } else if (intent === 'remove_from_cart' && remove) {
-    const sku = validateSku(remove[1]).toUpperCase();
-    const args = await getToolArguments('remove_cart_item', { sku });
-    if (args?.sku.toUpperCase() === sku) pendingAction = { id, type: intent, sku };
-  } else if ((intent === 'add_to_cart' && add) || (intent === 'update_cart' && update)) {
-    const match = add ?? update!;
-    const sku = validateSku(match[1]).toUpperCase();
-    const quantity = validateQuantity(Number(match[2]));
-    const name = intent === 'add_to_cart' ? intent : 'update_cart_quantity';
-    const args = quantity <= 10 ? await getToolArguments(name, { sku, quantity }) : null;
-    if (args?.sku.toUpperCase() === sku && args.quantity === quantity) pendingAction = { id, type: intent, sku, quantity };
+  if ('code' in args) {
+    if (!args.code || !message.toUpperCase().includes(args.code.toUpperCase()) || !quotesCurrentMessage(message, args.code)) {
+      return cartReply('Bạn muốn dùng mã giảm giá nào?');
+    }
+    if (!cart.items.length) return cartReply('Giỏ hàng của bạn đang trống.');
+    return cartReply('Bạn xác nhận áp dụng mã này nhé.', { id, type: 'apply_coupon', code: validateCouponCode(args.code) });
   }
 
-  if (pendingAction) return { answer: 'Bạn xác nhận để mình cập nhật giỏ hàng nhé.', pendingAction };
-  const matched = intent === 'apply_coupon' ? coupon : intent === 'add_to_cart' ? add
-    : intent === 'update_cart' ? update : remove;
-  const quantity = intent === 'add_to_cart' || intent === 'update_cart' ? Number(matched?.[2]) : null;
-  if (matched && (quantity === null || quantity <= 10)) {
-    return { answer: 'Mình chưa tạo được yêu cầu xác nhận. Bạn có thể thử lại hoặc cập nhật trực tiếp trong giỏ hàng.', pendingAction: null };
+  if (!args.target) return cartReply('Bạn muốn thao tác với mẫu nào trong danh sách hoặc trong giỏ?');
+  const sku = await resolveProductReference(args.target, message, { ...context, cartItems: cart.items });
+  if (!sku) return cartReply('Mình chưa xác định được phiên bản. Bạn có thể nói rõ tên, số thứ tự hoặc SKU của mẫu đó.');
+  const cartItem = cart.items.find(item => item.sku.toUpperCase() === sku.toUpperCase());
+  if (intent === 'remove_from_cart') {
+    if (!cartItem) return cartReply('Phiên bản này chưa có trong giỏ hàng của bạn.');
+    return cartReply('Bạn xác nhận xóa mẫu này khỏi giỏ nhé.', {
+      id, type: intent, sku: cartItem.sku, productName: cartItem.name,
+    });
   }
-  return {
-    answer: 'Bạn hãy ghi rõ thao tác, SKU và số lượng từ 1 đến 10, hoặc nhắn “Áp dụng mã TECH500K”.',
-    pendingAction: null,
-  };
+  if (intent !== 'add_to_cart' && intent !== 'update_cart') return cartReply('Mình chưa xác định được thao tác cần thực hiện.');
+  if (intent === 'update_cart' && !cartItem) return cartReply('Phiên bản này chưa có trong giỏ hàng của bạn.');
+  if (!('quantity' in args) || args.quantity == null) return cartReply('Bạn muốn số lượng bao nhiêu?');
+  const quantity = validateQuantity(args.quantity);
+  if (quantity > 10) return cartReply('Mỗi thao tác qua trợ lý hỗ trợ số lượng từ 1 đến 10.');
+
+  const { variants: [variant] } = await structuredSearch({ inStock: false, skus: [validateSku(sku).toUpperCase()] });
+  if (!variant || variant.selling_price_vnd == null) return cartReply('Phiên bản này hiện chưa thể mua ở cửa hàng.');
+  const total = intent === 'add_to_cart' ? (cartItem?.quantity ?? 0) + quantity : quantity;
+  if (total > variant.available_stock) {
+    return cartReply(variant.available_stock
+      ? 'Mẫu này chỉ còn ' + variant.available_stock + ' sản phẩm có thể mua.'
+      : 'Phiên bản này hiện đã hết hàng.');
+  }
+  return cartReply('Bạn xác nhận để mình cập nhật giỏ hàng nhé.', {
+    id, type: intent, sku: variant.sku, quantity, productName: variant.variant_name || variant.model_name,
+  });
 }
 
 export async function executeConfirmedCartAction(owner: CartOwner, action: PendingAction, client: PoolClient) {

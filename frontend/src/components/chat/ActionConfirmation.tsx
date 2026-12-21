@@ -6,10 +6,13 @@ export function ActionConfirmation({ action, busy, onDecision }: {
   busy: boolean;
   onDecision: (decision: 'confirm' | 'cancel') => void;
 }) {
-  const description = action.type === 'add_to_cart' ? 'Thêm ' + action.quantity + ' × ' + action.sku
-    : action.type === 'update_cart' ? 'Đổi ' + action.sku + ' thành ' + action.quantity + ' sản phẩm'
+  const product = 'sku' in action
+    ? (action.productName ? action.productName + ' (' + action.sku + ')' : action.sku)
+    : '';
+  const description = action.type === 'add_to_cart' ? 'Thêm ' + action.quantity + ' × ' + product
+    : action.type === 'update_cart' ? 'Đổi ' + product + ' thành ' + action.quantity + ' sản phẩm'
       : action.type === 'apply_coupon' ? 'Áp dụng mã ' + action.code
-        : 'Xóa ' + action.sku + ' khỏi giỏ hàng';
+        : 'Xóa ' + product + ' khỏi giỏ hàng';
   return (
     <section className="ai-chat-action" aria-label="Xác nhận thay đổi giỏ hàng">
       <b><Icon name="cart" size={17} />{description}</b>

@@ -39,23 +39,33 @@ export function matchesGpu(value: string | null, requested: string): boolean {
   return model.length > 0 && (' ' + gpu + ' ').includes(' ' + model + ' ');
 }
 
-export function structuredFilters(intent: Intent, constraints: ConstraintState): StructuredSearchFilters {
-  const { maxPrice, priceExclusive, minRamGb, ramMode, minStorageGb, storageMode } = constraints;
+export function catalogPriceBounds(constraints: ConstraintState) {
+  const { minPrice, minPriceExclusive, maxPrice, priceExclusive } = constraints;
   return {
+    minPrice: minPrice == null ? undefined : minPrice + Number(Boolean(minPriceExclusive)),
     maxPrice: maxPrice === null ? undefined : maxPrice - Number(priceExclusive),
+  };
+}
+
+export function structuredFilters(intent: Intent, constraints: ConstraintState): StructuredSearchFilters {
+  const { minRamGb, ramMode, minStorageGb, storageMode } = constraints;
+  return {
+    ...catalogPriceBounds(constraints),
     minRamGb: ramMode === 'minimum' || ramMode === null ? minRamGb ?? undefined : undefined,
     exactRamGb: ramMode === 'exact' ? minRamGb ?? undefined : undefined,
     minStorageGb: storageMode === 'minimum' || storageMode === null ? minStorageGb ?? undefined : undefined,
     exactStorageGb: storageMode === 'exact' ? minStorageGb ?? undefined : undefined,
+    storageType: constraints.storageType ?? undefined,
     inStock: constraints.inStock ?? (intent.intent === 'recommendation'),
   };
 }
 
 export async function resolveCatalog(
-  intent: Intent,
-  constraints: ConstraintState,
+  intent: Pick<Intent, 'intent' | 'referencedSkus' | 'referencedModels' | 'usePreviousContext'>,
+  constraints: Pick<ConstraintState, 'category' | 'brands' | 'gpu' | 'gpuMode'>,
   message: string,
   previousSkus: readonly string[],
+  preferExactModels = false,
 ) {
   const { rows } = await query<CatalogVariant>(`
     SELECT v.id AS variant_id, v.sku, p.model_name, c.code AS category_code,
@@ -81,17 +91,24 @@ export async function resolveCatalog(
   const usePreviousSkus = intent.usePreviousContext && !referenceRequested && intent.intent !== 'recommendation';
   const previousSkuSet = new Set(previousSkus.map(sku => sku.toLowerCase()));
   const withReference = referenceRequested || usePreviousSkus;
+  const exactModel = (row: CatalogVariant, term: string) => {
+    const model = catalogText(row.model_name);
+    const brandPrefix = catalogText(row.brand) + ' ';
+    return model === term || (model.startsWith(brandPrefix) && model.slice(brandPrefix.length) === term);
+  };
+  const exactTerms = new Set(preferExactModels ? modelTerms.filter(term => rows.some(row => exactModel(row, term))) : []);
+  const matchesModel = (row: CatalogVariant, term: string) => exactTerms.has(term)
+    ? exactModel(row, term) : (' ' + catalogText(row.model_name) + ' ').includes(' ' + term + ' ');
   const matchingReferences = withReference ? rows.filter(row => {
     const sku = row.sku.toLowerCase();
-    const model = ' ' + catalogText(row.model_name) + ' ';
     return (requestedSkus.has(sku) && allowedSkus.has(sku))
       || (usePreviousSkus && previousSkuSet.has(sku))
-      || modelTerms.some(term => model.includes(' ' + term + ' '));
+      || modelTerms.some(term => matchesModel(row, term));
   }) : [];
   const matchedSkus = new Set(matchingReferences.map(row => row.sku.toLowerCase()));
   const missingSku = [...requestedSkus].some(sku => !matchedSkus.has(sku) || !allowedSkus.has(sku));
   const missingModel = intent.referencedModels.length !== modelTerms.length
-    || modelTerms.some(term => !matchingReferences.some(row => (' ' + catalogText(row.model_name) + ' ').includes(' ' + term + ' ')));
+    || modelTerms.some(term => !matchingReferences.some(row => matchesModel(row, term)));
   const unresolvedReference = missingSku || missingModel;
 
   const rawCategory = catalogText(constraints.category ?? '');
@@ -105,6 +122,7 @@ export async function resolveCatalog(
 
   return {
     ids: unresolvedReference ? [] : candidates.map(row => row.variant_id),
+    explicitIds: candidates.filter(row => explicitSkus.has(row.sku.toLowerCase())).map(row => row.variant_id),
     hasReference: withReference,
     unresolvedReference,
     publicModels: [...new Set(matchingReferences.map(row => row.model_name))].slice(0, 3),

@@ -4,6 +4,7 @@ import { errorMessage } from '../services/apiClient';
 import { Icon } from './Icon';
 import { ComparisonTable } from './chat/ComparisonTable';
 import { ChatCitation } from './chat/ChatCitation';
+import { ChatMarkdown } from './chat/ChatMarkdown';
 import './product-comparison.css';
 
 export type CompareSelection = { sku: string; label: string };
@@ -97,11 +98,11 @@ export function ProductComparisonPanel({ selection, onRemove }: {
       {comparison && <>
         <ComparisonTable products={comparison.products} />
         <h3>Kết luận tư vấn</h3>
-        <p className="ai-chat-text">{comparison.analysis}</p>
+        <ChatMarkdown text={comparison.analysis} />
         {comparison.benchmarkUnavailable && <p>Chưa có nguồn benchmark phù hợp cho hai phiên bản.</p>}
         {comparison.web.map((source, index) => <section className="compare-web" key={index}>
           <h3>Nguồn kỹ thuật bên ngoài</h3>
-          <p className="ai-chat-text">{source.answer}</p>
+          <ChatMarkdown text={source.answer} />
           <ul>{[...new Map(source.citations.map(citation => [citation.url, citation])).values()].map(citation =>
             <li key={citation.url}><ChatCitation citation={{ ...citation, id: citation.url }} /></li>,
           )}</ul>

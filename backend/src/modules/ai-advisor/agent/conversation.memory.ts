@@ -6,16 +6,18 @@ import { AppError } from '../../../middleware/errorHandler.js';
 import type { CartOwner } from '../../cart/cart.service.js';
 import type { EvidenceResponse } from './chat.response.js';
 import type { ConstraintState } from './intent.router.js';
+import { privacySafeUserText } from './chat.privacy.js';
 
 export type PendingAction = (
   | { type: 'add_to_cart' | 'update_cart'; quantity: number; sku: string }
   | { type: 'remove_from_cart'; sku: string }
   | { type: 'apply_coupon'; code: string }
-) & { id: string };
+) & { id: string; productName?: string };
 
 interface ConversationState {
   constraints: ConstraintState | null;
   recommendedSkus: string[];
+  lastShownSkus?: string[];
   selectedSku: string | null;
 }
 
@@ -109,8 +111,8 @@ export async function saveTurn(
   const overflow = Math.max(0, conversation.messages.length + 2 - historyWindow);
   const older = conversation.messages.slice(0, overflow)
     .filter(turn => turn.role === 'user')
-    .map(turn => turn.content.replace(/\s+/g, ' ').slice(0, 140));
-  const summary = [conversation.summary, ...older].filter(Boolean).join('\n').split('\n').slice(-10).join('\n');
+    .map(turn => privacySafeUserText(turn.content).replace(/\s+/g, ' ').slice(0, 140));
+  const summary = [...conversation.summary.split('\n').map(privacySafeUserText), ...older].filter(Boolean).slice(-10).join('\n');
   const values = [
     conversation.id, ...ownerParameters(owner), JSON.stringify(conversation.state), summary,
     response.pendingAction ? JSON.stringify(response.pendingAction) : null,

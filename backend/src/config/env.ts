@@ -53,7 +53,9 @@ export const env = {
   AI_ENABLED: process.env.AI_ENABLED === 'true',
   AI_PROVIDER: process.env.AI_PROVIDER || 'gemini',
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
+  XKIRO_API_KEY: process.env.XKIRO_API_KEY || '',
 
+  AI_CHAT_PROVIDER: process.env.AI_CHAT_PROVIDER || 'gemini',
   AI_CHAT_MODEL: process.env.AI_CHAT_MODEL || 'gemini-helium',
   AI_CHAT_FALLBACK_MODEL: process.env.AI_CHAT_FALLBACK_MODEL || 'gemini-3.5-flash-lite',
   AI_EMBEDDING_MODEL: process.env.AI_EMBEDDING_MODEL || 'gemini-embedding-2',

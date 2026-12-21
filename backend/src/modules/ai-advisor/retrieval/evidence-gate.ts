@@ -9,6 +9,10 @@ const webAllowedTypes: ReadonlySet<InformationType> = new Set([
   'technical_specification', 'technical_knowledge', 'external_product', 'software_compatibility',
 ]);
 
+export function isTechnicalInformationType(type: InformationType): type is TechnicalInformationType {
+  return webAllowedTypes.has(type);
+}
+
 type EvidenceAssessment = {
   hasRelevantEvidence: boolean;
   hasRequiredFields: boolean;
@@ -20,7 +24,7 @@ export function decideEvidenceRoute(input: EvidenceAssessment & {
   informationType: InformationType;
   webSearchEnabled: boolean;
 }): 'internal' | 'web' | 'insufficient' {
-  const allowedOnWeb = webAllowedTypes.has(input.informationType);
+  const allowedOnWeb = isTechnicalInformationType(input.informationType);
   const sufficient = input.hasRelevantEvidence && input.hasRequiredFields && input.hasAuthoritativeEvidence;
 
   if (sufficient && !(allowedOnWeb && input.requiresFreshExternalInfo)) return 'internal';
