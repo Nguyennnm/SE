@@ -30,6 +30,19 @@ const money = (value: number | null) => value == null
   ? 'Chưa có giá'
   : `${new Intl.NumberFormat('vi-VN').format(value)}₫`;
 
+const shortProductName = (name: string) => {
+  const withoutCategory = name.replace(
+    /^\s*(?:#\s*)?(?:Điện thoại di động|Điện thoại|Máy tính bảng|Laptop)\s+/i,
+    '',
+  );
+  const modelName = withoutCategory
+    .split(/\s+(?:\d+(?:GB|TB)\b|\dG\b)/i)[0]
+    .split(/\s[-–—]\s|\s*\(/)[0]
+    .trim();
+
+  return modelName || withoutCategory.trim();
+};
+
 const quantityValidationMessage = (item: CartItem, value: string) => {
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) < 1) {
     return 'Số lượng phải là số nguyên dương.';
@@ -347,10 +360,10 @@ export function CartPage({ token, refreshKey, onCountChange, onContinueShopping,
                     <ProductImage color="#4879bd" kind={kind} name={item.name} src={item.imageUrl ?? undefined}/>
                   </button>
                   <div className="cart-product-info">
-                    <button type="button" className="cart-item-link" onClick={() => onOpenProduct(item.productId, item.sku)}>{item.name}</button>
-                    {/* UC19: hiển thị cấu hình, màu và SKU để phân biệt các biến thể cùng mẫu */}
-                    <p className="cart-item-meta">{[item.ramGb ? `RAM ${item.ramGb}GB` : '', item.storageGb ? `Bộ nhớ ${item.storageGb}GB` : '', item.color ? `Màu ${item.color}` : ''].filter(Boolean).join(' · ') || item.category}</p>
-                    <small className="cart-item-sku">SKU: {item.sku}</small>
+                    <button type="button" className="cart-item-link" title={item.name} onClick={() => onOpenProduct(item.productId, item.sku)}>{shortProductName(item.name)}</button>
+                    <p className="cart-item-meta" title={[item.ramGb ? `RAM ${item.ramGb}GB` : '', item.storageGb ? `${item.storageGb}GB` : '', item.color ? `Màu ${item.color}` : ''].filter(Boolean).join(' · ') || item.category}>
+                      {[item.ramGb ? `RAM ${item.ramGb}GB` : '', item.storageGb ? `${item.storageGb}GB` : '', item.color ? `Màu ${item.color}` : ''].filter(Boolean).join(' · ') || item.category}
+                    </p>
                   </div>
                 </div>
                 <div className={`cart-unit-price ${item.priceChanged ? 'has-change' : ''}`}>
